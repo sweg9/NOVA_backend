@@ -50,6 +50,7 @@ from backend.hub.channels.base import SendResult
 from backend.hub.db.models import ChannelRow, Control, Device, Mapping, Scan
 from backend.hub.orchestrator import Orchestrator
 from backend.hub.prefs import proactive
+from backend.hub.press import FOUND_BY_DEFAULT, Refound
 from backend.hub.registry import add_control, add_crop, add_mapping, now, verify_mapping
 from backend.hub.views import control_view, mapping_view
 
@@ -102,6 +103,9 @@ class ScriptedAnswers:
                 (CheckAnswer.YES, None) if sent.reported_state == action else (CheckAnswer.NO, "the platform says no")
             )
         return CheckAnswer.YES, None
+
+    async def refind(self, control_id: str | None, run_id: str) -> Refound:
+        return FOUND_BY_DEFAULT
 
     async def gate(self, device_id: str) -> tuple[bool, str | None]:
         return True, None
@@ -289,7 +293,14 @@ async def new_control(orch: Orchestrator) -> None:
         if frame == 3:  # clear in three photos: a new control and a Pending mapping to the guess (FR-01, FR-02)
             with orch.db() as db:
                 c = add_control(
-                    db, ControlKind.SWITCH, ControlState.OFF, 0.9, ["press"], [0.565, 0.375], "living_wall_1"
+                    db,
+                    ControlKind.SWITCH,
+                    ControlState.OFF,
+                    0.9,
+                    ["press"],
+                    [0.565, 0.375],
+                    "living_wall_1",
+                    box=[0.52 + j, 0.31, 0.61 + j, 0.44],
                 )
                 m = add_mapping(
                     db,
@@ -333,7 +344,14 @@ async def new_control(orch: Orchestrator) -> None:
         if frame == 9:  # a new power strip: a Pending mapping with no device, so it is never pressed (C-08, FR-06)
             with orch.db() as db:
                 c = add_control(
-                    db, ControlKind.POWER_STRIP, ControlState.ON, 0.86, ["press"], [0.79, 0.81], "living_tv"
+                    db,
+                    ControlKind.POWER_STRIP,
+                    ControlState.ON,
+                    0.86,
+                    ["press"],
+                    [0.79, 0.81],
+                    "living_tv",
+                    box=[0.70, 0.74, 0.88, 0.88],
                 )
                 m = add_mapping(
                     db,

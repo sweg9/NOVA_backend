@@ -501,6 +501,11 @@ class PressAnswers:
     async def verify(self, device_id, channel, action, sent):
         return self.checks.pop(0)
 
+    async def refind(self, control_id, run_id):
+        from backend.hub.press import FOUND_BY_DEFAULT
+
+        return FOUND_BY_DEFAULT
+
     async def gate(self, device_id):
         return self.gates.pop(0) if self.gates else (True, None)
 

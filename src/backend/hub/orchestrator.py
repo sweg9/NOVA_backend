@@ -45,8 +45,11 @@ from backend.common.vocab import (
 from backend.hub.channels.base import ChannelAdapter, SendResult
 from backend.hub.db.models import ChannelRow, Control, Device, Mapping, OpenRun, Routine, Run, Situation
 from backend.hub.explain import explain, in_sentence
+from backend.hub.learning import LearnSettings, learn
+from backend.hub.press import NOT_FOUND, Refound
 from backend.hub.ral.base import RobotAbstractionLayer
 from backend.hub.runs import write_run
+from backend.hub.safety import risk_allows
 from backend.hub.views import iso, run_view, situation_view
 
 log = logging.getLogger(__name__)
@@ -62,6 +65,10 @@ EMERGENCY = "emergency stop"
 
 class Busy(Exception):
     pass
+
+
+class NotArrived(Exception):
+    """Nobody confirmed in the app that the cart stands at the spot (wiki: Modules, linear_actuators)."""
 
 
 class Step(StrEnum):
@@ -87,6 +94,8 @@ class Answers(Protocol):
         self, device_id: str, channel: Channel, action: DeviceAction, sent: SendResult | None
     ) -> tuple[CheckAnswer, str | None]: ...
 
+    async def refind(self, control_id: str | None, run_id: str) -> Refound: ...
+
     async def gate(self, device_id: str) -> tuple[bool, str | None]: ...
 
     async def route_gate(self, spot_id: str) -> tuple[bool, str | None]: ...
@@ -104,6 +113,9 @@ class SafeAnswers:
 
     async def verify(self, device_id, channel, action, sent) -> tuple[CheckAnswer, str | None]:
         return CheckAnswer.UNSURE, "no check answer"
+
+    async def refind(self, control_id: str | None, run_id: str) -> Refound:
+        return Refound(found=False, reason=NOT_FOUND)
 
     async def gate(self, device_id: str) -> tuple[bool, str | None]:
         return False, "no answer from the safety gate"
@@ -154,6 +166,7 @@ class RunCtx:
     routine_time: str | None
     situation_id: str | None
     retry_of: str | None = None
+    approved: bool = False  # the resident said yes to this run (a question, a retry): FR-10 risk check
     started_at: datetime = field(default_factory=now)
     stages: list[dict[str, Any]] = field(default_factory=list)
     attempts: list[dict[str, Any]] = field(default_factory=list)
@@ -172,6 +185,11 @@ class Orchestrator:
         effect_wait_s: float,
         unsure_recheck_s: float,
         actuator: str,
+        channel_timeout_s: float = 5.0,
+        max_press_tries: int = MAX_ARM_ATTEMPTS,
+        learning: LearnSettings | None = None,
+        confirm_arrival: bool = False,
+        arrive_wait_s: float = 120.0,
     ):
         self.db = db
         self.ral = ral
@@ -182,6 +200,12 @@ class Orchestrator:
         self.effect_wait_s = effect_wait_s
         self.unsure_recheck_s = unsure_recheck_s
         self.actuator = actuator
+        self.channel_timeout_s = channel_timeout_s  # FR-07: per channel
+        self.max_press_tries = max(1, min(max_press_tries, MAX_ARM_ATTEMPTS))  # FR-11, L-04
+        self.learning = learning or LearnSettings()  # FR-12
+        self.confirm_arrival = confirm_arrival  # the presenter confirms each move of the pushed cart
+        self.arrive_wait_s = arrive_wait_s
+        self.arrival: asyncio.Future[bool] | None = None
         self.speed = 1.0  # a scenario may play faster; real runs keep 1
         self.robot = Robot(impl=str(ral.impl))
         self.visits: list[dict[str, Any]] = []
@@ -282,9 +306,35 @@ class Orchestrator:
         self.robot.state, self.robot.ral_state = "moving", "busy"
         await self.robot_event()
         await self.ral.go_to_spot(spot)  # in the prototype a team member pushes the cart
-        await self.wait(2.0)
+        if self.confirm_arrival and spot != HOME_SPOT:
+            await self.wait_for_arrival(spot)
+        else:
+            await self.wait(2.0)
         self.robot.spot_id = spot
         await self.robot_event()
+
+    async def wait_for_arrival(self, spot: str) -> None:
+        """The cart is pushed by hand: wait until the presenter presses Arrived in the app (POST
+        /robot/arrived). No answer in `arrive_wait_s` raises NotArrived, and nothing is pressed there."""
+        self.robot.state = "waiting"
+        self.arrival = asyncio.get_running_loop().create_future()
+        await self.robot_event()
+        await self.notify("arrive", f"Push the cart to {spot}, then press Arrived.", spot_id=spot)
+        try:
+            async with asyncio.timeout(self.arrive_wait_s):
+                await self.arrival
+        except TimeoutError as e:
+            raise NotArrived(f"nobody confirmed the cart at {spot}") from e
+        finally:
+            self.arrival = None
+        self.robot.state = "moving"
+
+    def arrived(self) -> bool:
+        """POST /robot/arrived. False when the robot is not waiting for it."""
+        if self.arrival is None or self.arrival.done():
+            return False
+        self.arrival.set_result(True)
+        return True
 
     async def go_home(self) -> None:
         self.robot.task, self.robot.plan = None, []
@@ -393,6 +443,7 @@ class Orchestrator:
             await self.save_situation(sit)
             await self.notify("suggestion", "I only suggest this time: " + summary, situation_id=sit["situation_id"])
             return sit
+        approved: set[str] = set()
         if any(i["decision"] == Decision.ASK for i in items):
             sit["status"] = "waiting_for_answer"
             await self.save_situation(sit)
@@ -415,35 +466,54 @@ class Orchestrator:
             for i in items:
                 if i["decision"] == Decision.ASK:
                     i["decision"] = Decision.ACT
+                    approved.add(i["device_id"])
 
         # 2. Wireless first, in the order of the device's channels (C-09).
         sit["status"] = "running"
         act = [i for i in items if i["decision"] == Decision.ACT]
         ctxs = {i["device_id"]: self.open_run(trigger, i, sit["situation_id"]) for i in act}
+        for device_id in approved:
+            if device_id in ctxs:
+                ctxs[device_id].approved = True
         for i in act:
             i["run_id"] = ctxs[i["device_id"]].run_id
         await self.save_situation(sit)
         for i in act:
             await self.progress(ctxs[i["device_id"]], Step.DECIDE, "decided to act", Stage.S4)
         for i in act:
-            ch = i["wireless"]["channel"]
-            if ch is None:
+            if i["wireless"]["channel"] is None:
                 continue
             ctx = ctxs[i["device_id"]]
-            answer, why = await self.send_wireless(ctx, Channel(ch))
-            i["wireless"]["result"] = "success" if answer == CheckAnswer.YES else "failure"
-            await self.progress(
-                ctx,
-                Step.WIRELESS,
-                f"{ch}: " + ("it worked" if answer == CheckAnswer.YES else "it did not work"),
-                Stage.S5,
-                Channel(ch),
-                wireless=i["wireless"]["result"],
-                answer=answer,
-                reason=None if answer == CheckAnswer.YES else why,
-            )
+            # FR-07: every channel in order of score and speed, each within its time limit; the next one only
+            # after a failure (FR-08). `unsure` is looked at once more and never leads to another command.
+            answer, why = CheckAnswer.NO, None
+            for ch, address in self.ranked_channels(ctx.device_id):
+                i["wireless"]["channel"] = str(ch)
+                answer, why = await self.send_wireless(ctx, ch, address)
+                if answer == CheckAnswer.UNSURE:
+                    await self.progress(ctx, Step.WIRELESS, f"{ch}: unsure", Stage.S5, ch, answer=answer, reason=why)
+                    await self.wait(self.unsure_recheck_s)
+                    answer, why = await self.answers.verify(ctx.device_id, ch, ctx.action, None)
+                    if answer == CheckAnswer.NO:  # the second look decides only what was unclear (FR-08)
+                        answer = CheckAnswer.UNSURE
+                result = {CheckAnswer.YES: "success", CheckAnswer.NO: "failure"}.get(answer, "unsure")
+                i["wireless"]["result"] = "success" if answer == CheckAnswer.YES else "failure"
+                await self.progress(
+                    ctx,
+                    Step.WIRELESS,
+                    f"{ch}: " + {"success": "it worked", "failure": "it did not work"}.get(result, "still unsure"),
+                    Stage.S5,
+                    ch,
+                    wireless=i["wireless"]["result"],
+                    answer=answer,
+                    reason=None if answer == CheckAnswer.YES else why,
+                )
+                if answer != CheckAnswer.NO:
+                    break
             if answer == CheckAnswer.YES:
                 await self.close(ctx, RunResult.SUCCESS)
+            elif answer == CheckAnswer.UNSURE:  # C-09: the resident chooses; no press over an unsure command
+                await self.close(ctx, RunResult.UNSURE, why)
             else:
                 i["wireless"]["reason"] = why
                 i["method"] = "press"
@@ -570,15 +640,44 @@ class Orchestrator:
             }
         )
 
-    async def send_wireless(self, ctx: RunCtx, channel: Channel) -> tuple[CheckAnswer, str | None]:
+    def ranked_channels(self, device_id: str) -> list[tuple[Channel, dict | None]]:
+        """The device's wireless channels, best first: the score, then the speed (FR-07)."""
+        with self.db() as db:
+            rows = db.scalars(
+                select(ChannelRow)
+                .where(ChannelRow.device_id == device_id, ChannelRow.channel != Channel.ARM)
+                .order_by(ChannelRow.success_score.desc(), ChannelRow.latency_ms)
+            ).all()
+            return [(Channel(r.channel), r.address) for r in rows]
+
+    async def send_wireless(
+        self, ctx: RunCtx, channel: Channel, address: dict | None = None
+    ) -> tuple[CheckAnswer, str | None]:
         await self.set_task(Step.WIRELESS, f"send over {channel}", Stage.S5, ctx, channel)
         t = now()
         adapter = self.adapters.get(channel)
-        await self.answers.look_before(ctx.device_id, channel)
-        sent = await adapter.send(ctx.device_id, None, ctx.action) if adapter else None
+        sent, why = None, None
+        if adapter is None:
+            why = f"no {channel} adapter on the hub"
+        else:
+            try:  # FR-07: each channel within channel_timeout_s
+                # asyncio.timeout, not wait_for: on 3.11 wait_for can swallow the emergency stop's cancel
+                async with asyncio.timeout(self.channel_timeout_s):
+                    reachable = await adapter.reachable(ctx.device_id, address)
+                if not reachable:
+                    why = f"{channel} cannot reach the device"
+                else:
+                    await self.answers.look_before(ctx.device_id, channel)
+                    async with asyncio.timeout(self.channel_timeout_s):
+                        sent = await adapter.send(ctx.device_id, address, ctx.action)
+            except TimeoutError:
+                why = f"no answer over {channel} within {self.channel_timeout_s:g} s"
+            except Exception as e:  # an adapter error is a failed channel, never a crashed run (C-09)
+                log.warning("%s adapter failed for %s: %s", channel, ctx.device_id, e)
+                why = f"the {channel} adapter failed"
         await self.wait(1.2)
         if sent is None or not sent.sent:
-            answer, why = CheckAnswer.NO, (sent.reason if sent and sent.reason else f"no answer over {channel}")
+            answer, why = CheckAnswer.NO, (sent.reason if sent and sent.reason else why or f"no answer over {channel}")
         else:
             answer, why = await self.answers.verify(ctx.device_id, channel, ctx.action, sent)
         self.attempt(ctx, channel, answer, int((now() - t).total_seconds() * 1000), why)
@@ -607,14 +706,50 @@ class Orchestrator:
 
         await status("moving")
         await self.set_task(Step.MOVE, "drive to the switch", Stage.S6, ctx, Channel.ARM)
-        await self.move_to(v["spot_id"])
+        try:
+            await self.move_to(v["spot_id"])
+        except NotArrived as e:  # no press where the cart may not be (C-04)
+            why = str(e)
+            await self.progress(ctx, Step.MOVE, why, Stage.S6, Channel.ARM, reason=why)
+            ctx.stages.append({"stage": Stage.S6, "status": "skipped", "latency_ms": 0, "reason": why})
+            await self.close(ctx, RunResult.CANCELLED, why)
+            await status("cancelled")
+            self.robot.state = "idle"
+            await self.robot_event()
+            return
         if self.robot.plan and self.robot.plan[0] == v["spot_id"]:
             self.robot.plan.pop(0)
+        # FR-10 check 1: the risk class must allow the press (a high-risk device on only after a yes).
+        ok, why = risk_allows(ctx.risk, ctx.action, ctx.approved)
+        if not ok:
+            await self.progress(
+                ctx, Step.GATE, f"safety gate failed: {why}", Stage.S6, Channel.ARM, gate="fail", reason=why
+            )
+            ctx.stages.append({"stage": Stage.S6, "status": "skipped", "latency_ms": 0, "reason": why})
+            await self.close(ctx, RunResult.CANCELLED, why)
+            await status("cancelled")
+            return
+        # FR-09 (check 2): find the control again from where the robot stands, and get the press plan. Not
+        # found: no press (C-04: the control's position must be reliable).
+        await status("pressing")
+        await self.set_task(Step.GATE, "find the switch again", Stage.S6, ctx, Channel.ARM)
+        found = await self.answers.refind(ctx.control_id, ctx.run_id)
+        if not found.found:
+            why = found.reason or NOT_FOUND
+            await self.progress(
+                ctx, Step.GATE, f"switch not found: {why}", Stage.S6, Channel.ARM, gate="fail", reason=why
+            )
+            ctx.stages.append({"stage": Stage.S6, "status": "skipped", "latency_ms": 0, "reason": why})
+            await self.close(ctx, RunResult.CANCELLED, why)
+            await status("cancelled")
+            return
+        actuator = found.actuator or self.actuator
+        push_ms = found.push_ms or PUSH_MS
         # FR-11: a failed check (`no`) leads to one more press, after a new gate; at most MAX_ARM_ATTEMPTS
         # presses (L-04). `unsure` is looked at once more and never pressed again (FR-08, C-09), even when
         # that second look says `no`: the camera could not tell, and a toggle pressed again would undo a
         # press that worked.
-        for n in range(1, MAX_ARM_ATTEMPTS + 1):
+        for n in range(1, self.max_press_tries + 1):
             again = n > 1
             await status("pressing")
             self.robot.state = "pressing"
@@ -643,9 +778,9 @@ class Orchestrator:
                 return
             t = now()
             await self.set_task(Step.PRESS, "press again" if again else "press", Stage.S6, ctx, Channel.ARM)
-            await self.ral.press(self.actuator, PUSH_MS)
+            await self.ral.press(actuator, push_ms)
             await self.wait(HOLD_S)
-            await self.ral.release(self.actuator)
+            await self.ral.release(actuator)
             self.robot.state = "checking"
             await status("checking")
             await self.set_task(Step.CHECK, "check the effect with the camera", Stage.S6, ctx, Channel.ARM)
@@ -659,7 +794,7 @@ class Orchestrator:
                 )
                 await self.wait(self.unsure_recheck_s)
                 answer, why = await self.answers.verify(ctx.device_id, Channel.ARM, ctx.action, None)
-            more = answer == CheckAnswer.NO and not was_unsure and n < MAX_ARM_ATTEMPTS
+            more = answer == CheckAnswer.NO and not was_unsure and n < self.max_press_tries
             await self.progress(
                 ctx,
                 Step.CHECK,
@@ -734,9 +869,24 @@ class Orchestrator:
             if result == RunResult.SUCCESS and ctx.control_id:
                 c = db.get(Control, ctx.control_id)
                 c.state, c.seen_at = ctx.action, now()
+            learned = learn(  # FR-12, in the same transaction as the run entry
+                db,
+                entry,
+                mapping_id=ctx.mapping_id,
+                control_id=ctx.control_id,
+                press_spot=self.robot.spot_id,
+                s=self.learning,
+            )
             db.commit()
             view = run_view(row, retry_of=ctx.retry_of)
         self.open.pop(ctx.run_id, None)
+        if learned.stale:
+            await self.notify(
+                "mapping_stale",
+                f"I will check again which device the switch of the {in_sentence(ctx.device_name)} runs.",
+                level="warning",
+                device_id=ctx.device_id,
+            )
         log.log(
             logging.INFO if result == RunResult.SUCCESS else logging.WARNING,
             "run %s (%s, %s): %s%s",
@@ -803,6 +953,7 @@ class Orchestrator:
         ctx = self.open_run(
             Trigger(run.trigger), item, sit["situation_id"] if sit else None, retry_of=run.run_id, db=db
         )
+        ctx.approved = True  # the resident asked for this try
         self.start("retry", lambda: self.retry(ctx, run, sit))
         return ctx
 
@@ -832,6 +983,50 @@ class Orchestrator:
             sit["status"] = self.situation_end(sit)
             await self.save_situation(sit)
         await self.notify("left_as_is", f"Left as it is: {run.entry['intent']}.", run_id=run.run_id)
+
+    # --- control-method registration (FR-03) ----------------------------------------------------
+
+    def start_channel_test(
+        self, device_id: str, candidates: list[tuple[Channel, dict | None]], action: DeviceAction
+    ) -> None:
+        """Tests each wireless channel of the device (channels/register.py); the result comes as a
+        `notification` with topic `channels`. Raises Busy: an IR test needs the camera."""
+        from backend.hub.channels.register import register_channels
+
+        async def work() -> None:
+            await self.set_task(Step.WIRELESS, "test the wireless channels")
+            reg = await register_channels(
+                self.db, device_id, candidates, self.adapters, self.answers, action, wait_s=self.channel_timeout_s
+            )
+            kept = ", ".join(reg.kept) or "none"
+            message = (
+                f"Wireless channels that worked: {kept}."
+                if reg.kept
+                else "No wireless channel worked, so I will press its switch. Pick a method or check the device."
+            )
+            await self.notify("channels", message, level="info" if reg.kept else "warning", **reg.view())
+
+        self.start("channel_test", work)
+
+    # --- a scan at one spot (FR-01, FR-02) ------------------------------------------------------
+
+    def start_scan(self, spot_id: str, scanner: Any) -> str:
+        """Drives to the spot and runs `scanner.scan` there (scan.Scanner). Raises Busy. Returns the scan id."""
+        scan_id = new_id("sc")
+
+        async def work() -> None:
+            await self.move_to(spot_id)
+            self.robot.state = "scanning"
+            await self.robot_event()
+            try:
+                await scanner.scan(spot_id, scan_id)
+            finally:
+                if self.robot.state == "scanning":
+                    self.robot.state = "idle"
+                    await self.robot_event()
+
+        self.start("scan", work)
+        return scan_id
 
     # --- a move order from the resident (FR-09, FR-10) --------------------------------------------
 
@@ -863,7 +1058,15 @@ class Orchestrator:
                 await self.notify("route_cancelled", f"I did not move: {why}.", "warning", route_id=order["route_id"])
                 return
             await self.set_task(Step.MOVE, f"go to {spot}")
-            await self.move_to(spot)
+            try:
+                await self.move_to(spot)
+            except NotArrived as e:
+                order.update(state="cancelled", reason=str(e))
+                self.robot.task, self.robot.plan = None, []
+                self.robot.state, self.robot.ral_state = "idle", "idle"
+                await self.route_event()
+                await self.robot_event()
+                return
             if self.robot.plan and self.robot.plan[0] == spot:
                 self.robot.plan.pop(0)
             order["reached"] += 1
