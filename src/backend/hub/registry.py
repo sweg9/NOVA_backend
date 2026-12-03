@@ -25,7 +25,14 @@ def add_crop(db: Db, kind: str, path: str, w: int = 0, h: int = 0) -> Crop:
 
 
 def add_control(
-    db: Db, kind: ControlKind, state: ControlState, state_confidence: float, actions: list[str], panel_point, spot: str
+    db: Db,
+    kind: ControlKind,
+    state: ControlState,
+    state_confidence: float,
+    actions: list[str],
+    panel_point,
+    spot: str,
+    box: list[float] | None = None,
 ) -> Control:
     t = now()
     c = Control(
@@ -35,6 +42,7 @@ def add_control(
         state_confidence=state_confidence,
         actions=actions,
         panel_point=panel_point,
+        box=box,
         fingerprint=None,
         crop_id=None,
         seen_spot_id=spot,

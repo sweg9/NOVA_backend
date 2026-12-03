@@ -10,9 +10,8 @@
 Every answer that does not come in time, and every photo the Reader cannot give, goes on the safe side
 (wiki: Hub messages > Answers that do not come): suggest, no press, unsure.
 
-Not built yet: `refind` before the press (FR-09). The hub does not store a control's box yet (only
-`panel_point`), and the scan that would save it is not built; until then the gate does not check the
-control's position, and the press uses the first actuator.
+- `refind`: at the press spot, a photo and the control's saved box; the enclave finds it again and plans the
+  press (FR-09). Not found, no saved box, no photo or no answer: no press (C-04).
 """
 
 import logging
@@ -31,18 +30,20 @@ from backend.common.messages import (
     DecideResult,
     DecideRoutine,
     Envelope,
-    Msg,
     People,
     PeopleResult,
+    RefindResult,
     Sealed,
 )
 from backend.common.settings import HubSettings
 from backend.common.vocab import Channel, CheckAnswer, Decision, DeviceAction, MappingStatus, Trigger
 from backend.hub.channels.base import SendResult
 from backend.hub.db.models import Device, Feedback, Mapping
+from backend.hub.press import NOT_FOUND, Refound, read_result, refind_request
+from backend.hub.ral.linear_actuators import MAX_PUSH_MS
 
 log = logging.getLogger(__name__)
-Ask = Callable[[str, Msg, float], Awaitable[Envelope | None]]  # HubLink.ask without run_id
+Ask = Callable[..., Awaitable[Envelope | None]]  # HubLink.ask(type, payload, timeout_s, run_id=None)
 Photo = Callable[..., Awaitable[Sealed | None]]  # Reader.photo(lock=...)
 WHOLE_VIEW = (0.0, 0.0, 1.0, 1.0)
 
@@ -111,6 +112,21 @@ class LinkAnswers:
         )
         answered = rows.get("accept", 0) + rows.get("reject", 0)
         return rows.get("accept", 0) / answered if answered else 1.0
+
+    # --- S6: find the control again and plan the press (FR-09) ---------------------------------
+
+    async def refind(self, control_id: str | None, run_id: str) -> Refound:
+        photo = await self.photo()
+        if photo is None:
+            return Refound(found=False, reason="no photo to find the control")
+        with self.db() as db:
+            req = refind_request(db, control_id, photo, self.s)
+        if isinstance(req, str):
+            return Refound(found=False, reason=req)
+        answer = await self.ask("refind", req, self.s.refind_timeout_s, run_id=run_id)
+        if answer is None:
+            return Refound(found=False, reason=NOT_FOUND)  # wiki: Hub messages > Answers that do not come
+        return read_result(RefindResult.model_validate(answer.payload), self.s, MAX_PUSH_MS)
 
     # --- S6: the safety gate (C-04, FR-10) -----------------------------------------------------
 

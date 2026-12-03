@@ -99,6 +99,7 @@ class Control(Base):
     state_confidence: Mapped[float] = mapped_column(Float)
     actions: Mapped[list] = mapped_column(JSON)
     panel_point: Mapped[list | None] = mapped_column(JSON)
+    box: Mapped[list | None] = mapped_column(JSON)  # the last box seen at seen_spot_id; refind and watch use it
     # 384 float32, little-endian; null until the enclave computes fingerprints
     fingerprint: Mapped[bytes | None] = mapped_column(LargeBinary)
     crop_id: Mapped[str | None] = mapped_column(ForeignKey("crops.crop_id"))

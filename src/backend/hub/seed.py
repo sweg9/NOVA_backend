@@ -32,6 +32,17 @@ def load_demo_home() -> dict[str, Any]:
     return json.loads(resources.files("backend.hub").joinpath("demo_home.json").read_text("utf-8"))
 
 
+def box_around(point: list[float], half_w: float = 0.045, half_h: float = 0.065) -> list[float]:
+    """A switch-sized box around a demo control's point, so the press can re-find it (FR-09)."""
+    x, y = point
+    return [
+        round(max(0.0, x - half_w), 3),
+        round(max(0.0, y - half_h), 3),
+        round(min(1.0, x + half_w), 3),
+        round(min(1.0, y + half_h), 3),
+    ]
+
+
 def _routine_start(hours_ago: float, hhmm: str, t: datetime, tz: ZoneInfo) -> datetime:
     """A time-triggered run starts at its routine's time, on the day `hours_ago` points to."""
     hh, mm = map(int, hhmm.split(":"))
@@ -161,6 +172,7 @@ def seed_demo(db: Db, time_zone: str, now: datetime | None = None) -> dict[str, 
                 state_confidence=0.9,
                 actions=c["actions"],
                 panel_point=c["panel_point"],
+                box=box_around(c["panel_point"]),
                 fingerprint=None,
                 crop_id=None,
                 seen_spot_id=c["spot"],
