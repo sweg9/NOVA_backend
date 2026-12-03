@@ -13,6 +13,7 @@ dependencies = [
 server = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
+    "boto3>=1.35",  # store.py: sealed photos in S3
 ]
 # Hub mode at home: the database, the scheduler, sign-in, the camera, serial and the WebSocket client.
 hub = [
@@ -25,6 +26,7 @@ hub = [
     "argon2-cffi>=23.1",
     "cryptography>=43",  # seal.py: AES-256-GCM
     "boto3>=1.35",  # seal.py: KMS data keys
+    "streamlit>=1.40",
 ]
 # Enclave mode: ai-engine with its YOLO models, pinned to a commit of its yolo11n-640-synth branch.
 enclave = [
