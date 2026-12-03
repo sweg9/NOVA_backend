@@ -10,7 +10,8 @@ enclave_init_timeout_s: 120  # the first init loads the models
 engine_settings_file: ai-engine.yaml  # ai-engine's settings.yaml, passed to the enclave; in settings/ unless absolute
 aws_credentials: instance_role  # instance_role: from IMDSv2 on EC2; none: outside AWS (no photo opens)
 credentials_refresh_before_s: 300
-s3_bucket: null              # sealed photos and model files; set when the AWS account is ready
+s3_bucket: null              # sealed photos (photos/<photo_id>.json) and model files; null: nothing is stored
+s3_region: ap-northeast-2    # Seoul, where the test instance runs
 hub_offline_after_missed: 3  # heartbeats
 app_timeout_s: 5             # the hub's answer to a relayed call; then 503
 stop_timeout_s: 2            # without stop.done, the app tells the resident to use the key on the hub

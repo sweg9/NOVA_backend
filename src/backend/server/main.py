@@ -17,6 +17,7 @@ from backend.server.credentials import InstanceRole, NoCredentials
 from backend.server.enclave_link import EnclaveLink, tcp, vsock
 from backend.server.hub_gateway import Enclave, HubGateway, HubOffline
 from backend.server.live import Live
+from backend.server.store import make_store
 
 log = logging.getLogger(__name__)
 
@@ -46,7 +47,9 @@ def create_app(settings: ServerSettings | None = None, enclave: Enclave | None =
     app = FastAPI(title="backend-server", version="0.2.0")
     live = Live()
     app.state.live = live
-    app.state.hub = HubGateway(enclave or enclave_link(s), live, s.app_timeout_s, s.stop_timeout_s)
+    app.state.hub = HubGateway(
+        enclave or enclave_link(s), live, s.app_timeout_s, s.stop_timeout_s, make_store(s.s3_bucket, s.s3_region)
+    )
     app.state.login_limiter = LoginLimiter(s.login_max_failures, s.login_window_s)
     for r in ROUTERS:
         app.include_router(r)

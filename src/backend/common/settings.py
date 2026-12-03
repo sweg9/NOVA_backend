@@ -56,6 +56,7 @@ class HubSettings(Strict):
     camera_exposure_manual: float | None
     camera_settle_frames: int
     log_file: str
+    dashboard_port: int  # `backend dashboard`, on 127.0.0.1 only
     log_max_mb: int
     log_keep_files: int
     spots: dict[str, str]  # spot_id -> room
@@ -114,6 +115,7 @@ class ServerSettings(Strict):
     aws_credentials: Literal["instance_role", "none"]
     credentials_refresh_before_s: float
     s3_bucket: str | None
+    s3_region: str
     hub_offline_after_missed: int
     app_timeout_s: float
     stop_timeout_s: float

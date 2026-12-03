@@ -7,9 +7,8 @@ temporary AWS credentials), so an enclave that restarted gets them again. Any fa
 connection and raises `EnclaveUnavailable`; the hub's time limit then handles it on the safe side.
 
 Transports: vsock to the Nitro Enclave on the same instance, or TCP to the same enclave program run
-as a plain process (tests and development only: outside the enclave KMS opens no photo).
-
-Not built yet: putting the sealed photos in S3 on the way (store.py).
+as a plain process (tests and development only: outside the enclave KMS opens no photo). The gateway
+puts the sealed photos in S3 beside each request (store.py).
 """
 
 import asyncio

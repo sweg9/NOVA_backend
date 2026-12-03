@@ -1,9 +1,9 @@
 """The hub's side of the server (wiki: Hub messages).
 
 The server keeps no records. It hands the hub's requests to the Nitro Enclave unopened and sends the
-answers back, relays the web app's calls to the hub (`app.request`) and the emergency `stop`, and
-pushes `app.event` to the app. Requests that get no answer in time raise `HubOffline`, so the app
-gets `503`.
+answers back, keeps their sealed photos in S3 as they are (store.py), relays the web app's calls to the
+hub (`app.request`) and the emergency `stop`, and pushes `app.event` to the app. Requests that get no
+answer in time raise `HubOffline`, so the app gets `503`.
 """
 
 import asyncio
@@ -24,6 +24,7 @@ from backend.common.messages import (
     Stop,
     StopDone,
 )
+from backend.server.store import NoStore, PhotoStore
 
 log = logging.getLogger(__name__)
 Send = Callable[[Envelope], Awaitable[None]]
@@ -53,8 +54,12 @@ def envelope(type_: str, payload: Msg, re: str | None = None, run_id: str | None
 
 
 class HubGateway:
-    def __init__(self, enclave: Enclave, live: Live, app_timeout_s: float, stop_timeout_s: float):
+    def __init__(
+        self, enclave: Enclave, live: Live, app_timeout_s: float, stop_timeout_s: float, store: PhotoStore | None = None
+    ):
         self.enclave = enclave
+        self.store = store or NoStore()
+        self._storing: set[asyncio.Task] = set()
         self.live = live
         self.app_timeout_s = app_timeout_s
         self.stop_timeout_s = stop_timeout_s
@@ -103,6 +108,10 @@ class HubGateway:
         """One message from the hub. Returns the answer to send back, if there is one."""
         msg.body()  # checks the payload against its model
         if msg.type in ENCLAVE_REQUESTS:
+            # The sealed photos go to S3 beside the enclave call, so storing never delays an answer (C-04).
+            task = asyncio.create_task(self.store.keep(msg))
+            self._storing.add(task)
+            task.add_done_callback(self._storing.discard)
             try:
                 return await self.enclave.ask(msg)
             except Exception:
