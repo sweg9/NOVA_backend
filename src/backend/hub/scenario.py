@@ -1,7 +1,7 @@
 """Demo scenarios: a trigger source with fixed answers, for the web app's development and the demo.
 
 Started only by `POST /scenarios/{name}/start`, which answers 404 unless the hub runs with
-`--demo-scenarios`. A scenario stands in for what is not built or not at hand: the sensors that
+`--demo-scenarios`. A scenario stands in for what is not at hand in a demo: the sensors that
 trigger, the enclave's decisions, the wireless platforms and the camera's checks. Everything after
 that is the real hub: the orchestrator, the run entries, the records and the events.
 

@@ -5,8 +5,8 @@ Sealed photos). The format both sides share is in common/sealing.py.
 The hub never sends a photo unsealed: without `kms_key_id` in settings/hub.yaml, `data_keys` refuses,
 and the step that needed the photo goes on the safe side.
 
-Status: sealing is built and tested with a fake KMS. `KmsDataKeys` (boto3) has not run against an AWS
-account yet. The Reader (camera.py) that calls `seal` is not built.
+Sealing is tested with a fake KMS; `KmsDataKeys` (boto3) talks to the real KMS. The Reader (camera.py) seals
+each photo right after it takes it.
 """
 
 import base64
