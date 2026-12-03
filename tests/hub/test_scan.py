@@ -110,7 +110,7 @@ def test_no_answer_saves_nothing_and_says_why(db):
 
 
 @pytest.mark.fr("FR-02")
-def test_a_watched_flip_becomes_a_pending_mapping_to_the_device_that_changed(db):
+def test_a_watched_flip_becomes_a_verified_mapping_to_the_device_that_changed(db):
     fake = Fake(
         recognize=[
             {"controls": [found([0.4, 0.3, 0.5, 0.45])], "person": False},  # the scan; the watch is answered below
@@ -146,7 +146,7 @@ def test_a_watched_flip_becomes_a_pending_mapping_to_the_device_that_changed(db)
     with db() as s:
         m = s.get(Mapping, report.mapped[0])
         d = s.get(Device, m.device_id)
-        assert m.status == "Pending"  # C-08: verified only by a test press or the resident
+        assert m.status == "Verified"  # C-08: a clear change and a light found where it happened
         assert (m.control_before, m.control_after) == ("off", "on")
         assert d.type == "light" and d.room == "living_room"
     assert (
@@ -155,7 +155,7 @@ def test_a_watched_flip_becomes_a_pending_mapping_to_the_device_that_changed(db)
             "mapping_id": m.mapping_id,
             "control_id": m.control_id,
             "device_id": d.device_id,
-            "status": "Pending",
+            "status": "Verified",
             "confidence": 0.86,
         },
     ) in fake.events
@@ -194,3 +194,34 @@ def test_post_scans_drives_there_scans_and_refuses_while_busy():
         assert h.orch.robot.spot_id == SPOT and h.orch.robot.state == "idle"
 
     asyncio.run(go())
+
+
+@pytest.mark.fr("FR-02")
+def test_a_flip_with_no_device_found_stays_pending_without_a_device(db):
+    check = {
+        "change": "off_to_on",
+        "answer": None,
+        "device_box": None,
+        "device_type": None,
+        "confidence": 0.7,
+        "reason": "the room got brighter",
+    }
+    fake = Fake(recognize=[{"controls": [found([0.4, 0.3, 0.5, 0.45])], "person": False}], checks=[check])
+    sc = scanner(db, fake)
+    looks = []
+
+    async def ask(type_, payload, timeout_s, run_id=None):
+        if type_ == "recognize" and payload.purpose == "watch":
+            looks.append(1)
+            cid = payload.known[0].control_id
+            state = "off" if len(looks) == 1 else "on"
+            return SimpleNamespace(
+                payload={"controls": [found([0.4, 0.3, 0.5, 0.45], state, control_id=cid)], "person": False}
+            )
+        return await fake.ask(type_, payload, timeout_s, run_id)
+
+    sc.ask = ask
+    report = asyncio.run(sc.scan(SPOT))
+    with db() as s:
+        m = s.get(Mapping, report.mapped[0])
+        assert (m.status, m.device_id) == ("Pending", None)  # C-08: the app asks which device it is

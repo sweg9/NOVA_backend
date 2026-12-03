@@ -4,14 +4,13 @@ then watches for a flip and sends `check` with purpose map (FR-01, FR-02; wiki: 
 - **Same control or new one.** A clear control is the saved control of the same `kind` at the same spot
   whose box overlaps it most, if that overlap (IoU) is at least `same_control_overlap`. That row is
   updated; otherwise a new control is inserted. A control that is not clear is not saved (FR-01).
-  `recognize.result` carries no fingerprint yet (DINOv2 is not built), so `fingerprint_same_control`
-  joins the match once it does.
+  The match is by place only: there are no fingerprints.
 - **A person in the photo.** Nothing from that photo is saved (C-05).
 - **Watching for a flip (FR-02).** For up to `map_watch_s` the hub asks `recognize` with purpose watch for
   the new controls. When one of them changes state, the photo before the flip and one taken
-  `effect_wait_s` later go to `check` with purpose map. A device found in the changed region gives a
-  `Pending` mapping with that device; the resident confirms it, or a test press verifies it (C-08). No
-  device found gives a `Pending` mapping without a device, and the app asks which device it is.
+  `effect_wait_s` later go to `check` with purpose map. The enclave names a device only when the change
+  is clear and the device detector finds a device in the changed region, so such a mapping becomes
+  `Verified` at once (FR-02, C-08). Without a device it stays `Pending`, and the app asks which device it is.
 
 Every photo, recognize or check that does not come is logged and the scan goes on with what it has: a scan
 never moves the hand, so there is no safe side to fall to other than saving less.
@@ -32,7 +31,7 @@ from backend.common.messages import Check, CheckResult, FoundControl, KnownContr
 from backend.common.settings import HubSettings, RiskSettings, risk_of
 from backend.common.vocab import ControlKind, ControlState, DeviceType
 from backend.hub.db.models import Control, Device
-from backend.hub.registry import add_control, add_crop, add_mapping, now
+from backend.hub.registry import add_control, add_crop, add_mapping, now, verify_mapping
 from backend.hub.views import control_view, mapping_view
 
 log = logging.getLogger(__name__)
@@ -241,6 +240,9 @@ class Scanner:
                 reason=r.reason,
             )
             m.control_before, m.control_after = was, f.state
+            if device is not None:  # C-08: a clear change and a device found in its region
+                db.flush()
+                verify_mapping(db, m, device.device_id, r.confidence, f"seen: {r.reason}")
             db.commit()
             event = mapping_view(m)
         await self.emit("mapping", event)
