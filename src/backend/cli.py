@@ -171,6 +171,33 @@ def _hash_password(args) -> int:
     return 0
 
 
+def _dashboard(args) -> int:
+    import subprocess
+    from pathlib import Path
+
+    from backend.common.settings import HubSettings, load
+
+    s = load(HubSettings, "hub.yaml")
+    screen = Path(__file__).resolve().parent / "hub" / "dashboard.py"
+    cmd = [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(screen),
+        "--server.address",
+        "127.0.0.1",
+        "--server.port",
+        str(s.dashboard_port),
+        "--server.headless",
+        "true",
+        "--browser.gatherUsageStats",
+        "false",
+    ]
+    print(f"the hub's screen: http://127.0.0.1:{s.dashboard_port}", file=sys.stderr)
+    return subprocess.call(cmd)
+
+
 def _ir_learn(args) -> int:
     from backend.hub.channels.ir import learn_code
 
@@ -261,6 +288,7 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("--out", help="the file to write (default: standard output)")
     x.add_argument("--since", help="only runs started at or after this ISO time, e.g. 2026-12-01 (UTC if no zone)")
     x.set_defaults(func=_export_runs)
+    sub.add_parser("dashboard", help="the hub's local read-only screen (Streamlit)").set_defaults(func=_dashboard)
     ir = sub.add_parser("ir-learn", help="learn one button of a remote with the IR blaster (FR-03)")
     ir.add_argument("host", help="the Broadlink blaster's IP address")
     ir.add_argument("--wait", type=float, default=30, help="seconds to wait for the button")

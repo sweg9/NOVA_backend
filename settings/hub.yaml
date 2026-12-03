@@ -17,6 +17,7 @@ camera_lock_exposure: true   # lock the exposure for the photos after a command 
 camera_exposure_auto: null   # CAP_PROP_AUTO_EXPOSURE for auto; null: known for dshow (0.75) and v4l2 (3)
 camera_exposure_manual: null # the same for manual; null: dshow 0.25, v4l2 1. Other APIs: set both or no lock
 camera_settle_frames: 20     # frames read with auto exposure before it is locked (about 0.7 s at 30 fps)
+dashboard_port: 8501          # `backend dashboard`: the hub's read-only Streamlit screen, 127.0.0.1 only
 log_file: data/hub/hub.log   # an Alloy on this laptop pushes it to Loki on AWS
 log_max_mb: 10
 log_keep_files: 5
