@@ -31,6 +31,12 @@ enclave = [
     "ai-engine[models]",
     "cryptography>=43",  # unseal.py: AES-256-GCM
 ]
+wireless = [
+    "bleak>=0.22",
+    "broadlink>=0.19",
+    "python-kasa>=0.7",
+    "tinytuya>=1.13",
+]
 
 [project.scripts]
 backend = "backend.cli:main"
