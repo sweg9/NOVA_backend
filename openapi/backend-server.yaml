@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: backend-server
-  version: 0.6.0
+  version: 0.7.0
   x-status: draft
-  description: "API between the resident's Dashboard (web app) and the backend server (FastAPI) on AWS EC2 (since 2026-11-20). The server keeps no records; it relays each call to the hub at home and answers 503 while the hub is offline. Draft derived from the proposal, section IV-A. Live updates are pushed over a WebSocket (`/ws/app`, session cookie) as `{kind, data}`: `control`, `mapping`, `routine` (a record changed), `scan`, `run.progress`, `run.result`, `notification`, and since 0.4.0 `situation` (a Situation), `visits` (`{visits: Visit[]}`) and `robot` (a Robot), and since 0.5.0 `robot.route` (a RobotRoute). The payloads of `run.progress`, `run.result`, `notification` and `robot.route` are the schemas RunProgress, Run, Notification and RobotRoute; a run's `run.progress` is sent before the `robot` event of the same step. 0.4.0 adds situations, visits, the robot, retry and leave from openapi/dashboard-proposed.yaml, and the demo scenarios. 0.5.0 merges the dashboard's proposal (live-demo docs/proposed-api.md): retry answers the new run and refuses at once what it cannot do, the resident's choice is kept with the run, run.progress has step codes and outcomes, a move order (POST /robot/route), GET /proactive, and a notification after every run of a high-risk device (C-03). 0.6.0 adds GET /map in the Dashboard's HomeLayout shape (live-demo src/api/proposed.ts) and PATCH /mappings/{mapping_id} from openapi/dashboard-proposed.yaml; its `mapping` event carries previous_device_id."
+  description: "API between the resident's Dashboard (web app) and the backend server (FastAPI) on AWS EC2 (since 2026-11-20). The server keeps no records; it relays each call to the hub at home and answers 503 while the hub is offline. Draft derived from the proposal, section IV-A. Live updates are pushed over a WebSocket (`/ws/app`, session cookie) as `{kind, data}`: `control`, `mapping`, `routine` (a record changed), `scan`, `run.progress`, `run.result`, `notification`, and since 0.4.0 `situation` (a Situation), `visits` (`{visits: Visit[]}`) and `robot` (a Robot), and since 0.5.0 `robot.route` (a RobotRoute). The payloads of `run.progress`, `run.result`, `notification` and `robot.route` are the schemas RunProgress, Run, Notification and RobotRoute; a run's `run.progress` is sent before the `robot` event of the same step. 0.4.0 adds situations, visits, the robot, retry and leave from openapi/dashboard-proposed.yaml, and the demo scenarios. 0.5.0 merges the dashboard's proposal (live-demo docs/proposed-api.md): retry answers the new run and refuses at once what it cannot do, the resident's choice is kept with the run, run.progress has step codes and outcomes, a move order (POST /robot/route), GET /proactive, and a notification after every run of a high-risk device (C-03). 0.6.0 adds GET /map in the Dashboard's HomeLayout shape (live-demo src/api/proposed.ts) and PATCH /mappings/{mapping_id} from openapi/dashboard-proposed.yaml; its `mapping` event carries previous_device_id. 0.7.0 adds POST /scans (FR-01, FR-02) POST /devices/{device_id}/channels/test (FR-03), and POST /robot/arrived with the robot state waiting."
 servers:
   - url: https://nova.example.com/api
     description: The server on AWS, through the ingress. The domain is still open
@@ -134,6 +134,58 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /devices/{device_id}/channels/test:
+    post:
+      tags: [Devices]
+      summary: Test the wireless channels of a device and keep the ones that work
+      description: >
+        For each candidate (IR, WIFI or BT with its address) the hub sends a test command, up to 3 tries of at
+        most 5 s each, and keeps the channel only if the change is confirmed (FR-08): by the state the platform
+        reports, or by the camera for IR (C-08). Kept channels are saved with a first score; the others are
+        removed. With none left the device is an actuator target and the resident is asked to pick a method or
+        check the device. The result comes as a `notification` with topic `channels`. 409 while the robot is busy.
+      x-requirements: [FR-03]
+      parameters:
+        - name: device_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [candidates]
+              properties:
+                candidates:
+                  type: array
+                  minItems: 1
+                  maxItems: 3
+                  items:
+                    type: object
+                    required: [channel]
+                    properties:
+                      channel: { type: string, enum: [IR, WIFI, BT] }
+                      address: { type: object, description: How the adapter reaches the device, for example an IP or a code set }
+                action: { type: string, enum: ['on', 'off'], default: 'on', description: The test command }
+      responses:
+        '202':
+          description: Started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device_id, channels]
+                properties:
+                  device_id: { type: string }
+                  channels: { type: array, items: { type: string } }
+        '404':
+          description: Unknown device
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /mappings:
     get:
       tags: [Mappings]
@@ -419,6 +471,56 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HomeLayout' }
+  /robot/arrived:
+    post:
+      tags: [Robot]
+      summary: Confirm that the cart stands at the spot
+      description: >
+        In the prototype a team member pushes the cart. With `confirm_arrival` on, the robot's state is `waiting`
+        after each move until this is called (a `notification` with topic `arrive` says where). Without it in
+        `arrive_wait_s` the run is cancelled and nothing is pressed (C-04). 409 when the robot is not waiting.
+      x-requirements: [FR-09, FR-10]
+      responses:
+        '204': { description: Confirmed }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /scans:
+    post:
+      tags: [Robot]
+      summary: Scan one spot for controls, then watch for the resident to flip a new one
+      description: >
+        The robot drives to the spot and takes a photo; clear controls are saved, as the same control or a new
+        one (FR-01). A photo with a person in it saves nothing (C-05). For a new control the hub then watches for
+        up to `map_watch_s` seconds: when the resident flips it, the camera check finds the device that changed
+        and a Pending mapping is made (FR-02, C-08). Nothing is pressed. Progress comes as `scan`, `control` and
+        `mapping` events. 409 while the robot is busy; 503 when the hub has no camera link.
+      x-requirements: [FR-01, FR-02]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [spot_id]
+              properties:
+                spot_id: { type: string, description: A spot of the hub settings }
+      responses:
+        '202':
+          description: Started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scan_id, spot_id]
+                properties:
+                  scan_id: { type: string }
+                  spot_id: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503':
+          description: The hub is offline or has no camera link
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /robot/route:
     post:
       tags: [Robot]
@@ -770,7 +872,7 @@ components:
       type: object
       required: [state, spot_id, task, plan, ral]
       properties:
-        state: { type: string, enum: [idle, moving, scanning, watching, pressing, checking, stopped] }
+        state: { type: string, enum: [idle, moving, waiting, scanning, watching, pressing, checking, stopped], description: waiting while the pushed cart waits for POST /robot/arrived }
         spot_id: { type: string, description: Last spot reached }
         task:
           type: [object, 'null']

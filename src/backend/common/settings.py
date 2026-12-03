@@ -32,6 +32,10 @@ class HubSettings(Strict):
     kms_key_id: str | None  # C-05
     hand: HandOption
     serial_port: str | None
+    sim_port: int  # hand: unity_sim listens here for the simulator (127.0.0.1)
+    wireless: Literal["stub", "real"]  # FR-07 channel adapters (C-13)
+    confirm_arrival: bool  # the presenter confirms each move of the pushed cart in the app
+    arrive_wait_s: float
     camera_index: int
     camera_api: Literal["auto", "dshow", "msmf", "avfoundation", "v4l2", "any"]
     photo_max_side: int
@@ -83,6 +87,8 @@ class HubSettings(Strict):
     link_confidence_step: float  # FR-12
     stale_below: float
     fingerprint_same_control: float  # FR-01
+    same_control_overlap: float  # FR-01: boxes overlap at least this much (IoU) to be the same control
+    map_watch_s: float  # FR-02: how long a scan watches for the resident to flip a new control
 
 
 class ServerSettings(Strict):

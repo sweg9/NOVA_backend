@@ -2,8 +2,8 @@
 
 Built so far: the records and the app's calls (app.py), the orchestrator with the emergency stop, the
 link with its heartbeat, the real answers over the link with the Reader's photos (answers.py, camera.py),
-and the demo scenarios as a trigger source (--demo-scenarios). The scan and the time and sensor triggers
-join here as they are built.
+the scan (scan.py, `POST /scans`), the watch for the resident's uses (watch.py), and the demo scenarios as
+a trigger source (--demo-scenarios). The time and sensor triggers join here as they are built.
 """
 
 import asyncio
@@ -15,18 +15,20 @@ from alembic import command
 from alembic.config import Config
 
 from backend.common.messages import HubStatus, RalStatus, StopDone
-from backend.common.settings import REPO, HubSettings
-from backend.common.vocab import Channel
+from backend.common.settings import REPO, HubSettings, RiskSettings, load
 from backend.hub.answers import LinkAnswers
 from backend.hub.app import AppHandlers
 from backend.hub.camera import Reader, camera_api, exposure_for, opencv_opener
-from backend.hub.channels.stub import StubAdapter
+from backend.hub.channels import make_adapters
 from backend.hub.db.session import make_engine, make_sessionmaker
+from backend.hub.learning import LearnSettings
 from backend.hub.link import HubLink
 from backend.hub.orchestrator import Orchestrator
 from backend.hub.ral import make_ral
 from backend.hub.runs import end_left_open
+from backend.hub.scan import Scanner
 from backend.hub.seal import data_keys
+from backend.hub.watch import Watcher
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +57,7 @@ def build(
         ended = end_left_open(session, s.time_zone)
     if ended:
         log.warning("ended %d runs left open by a restart", ended)
-    ral = make_ral(s.hand, s.serial_port, [a.id for a in s.actuators])
+    ral = make_ral(s.hand, s.serial_port, [a.id for a in s.actuators], s.sim_port)
 
     async def emit(kind: str, data: dict) -> None:
         await link.event(kind, data)
@@ -84,20 +86,28 @@ def build(
     if not s.kms_key_id:
         log.warning("kms_key_id is not set: no photo leaves the home, so every camera step goes on the safe side")
 
-    async def ask(type_, payload, timeout_s):
-        return await link.ask(type_, payload, timeout_s)
+    async def ask(type_, payload, timeout_s, run_id=None):
+        return await link.ask(type_, payload, timeout_s, run_id)
 
     orch = Orchestrator(
         db,
         ral,
-        {c: StubAdapter(c) for c in (Channel.IR, Channel.WIFI, Channel.BT)},
+        make_adapters(s.wireless),
         LinkAnswers(ask, reader.photo, db, s),
         emit,
         time_zone=s.time_zone,
         effect_wait_s=s.effect_wait_s,
         unsure_recheck_s=s.unsure_recheck_s,
         actuator=s.actuators[0].id,
+        channel_timeout_s=s.channel_timeout_s,
+        max_press_tries=s.max_press_tries,
+        learning=LearnSettings(s.channel_newest_weight, s.link_confidence_step, s.stale_below),
+        confirm_arrival=s.confirm_arrival,
+        arrive_wait_s=s.arrive_wait_s,
     )
+
+    scanner = Scanner(ask, reader.photo, db, s, load(RiskSettings, "risk.yaml"), emit)
+    watcher = Watcher(ask, reader.photo, db, s, spot=lambda: orch.robot.spot_id, idle=lambda: not orch.busy)
 
     async def on_stop() -> StopDone:
         return StopDone(ral=await orch.stop())
@@ -108,11 +118,22 @@ def build(
             camera="ok" if reader.up else "down",
             ral=RalStatus(impl=ral.impl, state=orch.robot.ral_state),
             run_id=run_id,
-            watching=0,
+            watching=watcher.watching,
         )
 
-    app = AppHandlers(db, s.session_days, password_hash, emit=emit, orch=orch, demo_scenarios=demo_scenarios)
+    app = AppHandlers(
+        db,
+        s.session_days,
+        password_hash,
+        emit=emit,
+        orch=orch,
+        demo_scenarios=demo_scenarios,
+        scanner=scanner,
+        spots=s.spots,
+    )
     link = HubLink(server_url, hub_token, app.handle, on_stop, status, heartbeat_s=s.heartbeat_s)
+    link.watcher = watcher  # serve() runs it beside the link
+    link.ral = ral
     return link
 
 
@@ -121,9 +142,17 @@ async def serve(
 ) -> None:
     migrate(s.database_url)
     link = build(s, server_url, hub_token, password_hash, demo_scenarios)
+    start_hand = getattr(link.ral, "start", None)  # unity_sim listens for the simulator
+    if start_hand is not None:
+        await start_hand()
+    watch = asyncio.create_task(link.watcher.run_forever(), name="watch")
     try:
         await link.run_forever()
     finally:
+        watch.cancel()
+        close_hand = getattr(link.ral, "close", None)
+        if close_hand is not None:
+            await close_hand()
         await link.close()
 
 

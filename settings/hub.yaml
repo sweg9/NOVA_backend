@@ -4,6 +4,10 @@ server_url: wss://nova.example.com/api/ws/hub   # the server on AWS; the domain 
 kms_key_id: null             # the KMS key that seals photos (C-05); set when the AWS account is ready
 hand: linear_actuators       # linear_actuators | unity_sim | script (FR-11, C-13); the demo drives the real actuators
 serial_port: COM6            # the demo board on the Windows demo laptop (COM3, COM4 there are Bluetooth); on a Mac /dev/cu.usbmodem…; see firmware/README.md
+sim_port: 8765               # hand: unity_sim: the simulator connects to ws://127.0.0.1:8765 (sim-demo)
+wireless: stub               # stub (the demo has no wireless device) | real: Kasa/Tapo/Tuya plug, Broadlink IR, BLE; secrets from the environment
+confirm_arrival: false       # true: after each move the robot waits for Arrived in the app (pushed cart)
+arrive_wait_s: 120           # no Arrived by then: the run is cancelled, nothing is pressed
 camera_index: 0
 camera_api: auto             # OpenCV backend. auto: dshow on Windows, avfoundation on a Mac, v4l2 on Linux
 photo_max_side: 1280         # longest side of a photo sent to the enclave
@@ -62,3 +66,5 @@ channel_newest_weight: 0.3   # FR-12
 link_confidence_step: 0.05   # FR-12
 stale_below: 0.2
 fingerprint_same_control: 0.9  # FR-01 duplicate check; to be measured
+same_control_overlap: 0.3    # FR-01: a found box overlapping a saved one of the same kind at least this much (IoU) is that control
+map_watch_s: 30              # FR-02: after a scan, how long the hub watches for the resident to flip a new control

@@ -15,7 +15,7 @@ import re
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -26,7 +26,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.common.ids import new_id
 from backend.common.messages import AppRequest, AppResponse
-from backend.common.vocab import DeviceAction, Independence, MappingStatus, Risk, RoutineFeedback, RunResult
+from backend.common.vocab import Channel, DeviceAction, Independence, MappingStatus, Risk, RoutineFeedback, RunResult
 from backend.hub.db.models import (
     AppState,
     ChannelRow,
@@ -113,6 +113,20 @@ class RouteOrder(Body):
     stops: list[str] = Field(min_length=1, max_length=10)
 
 
+class ScanOrder(Body):
+    spot_id: str
+
+
+class ChannelCandidate(Body):
+    channel: Literal["IR", "WIFI", "BT"]
+    address: dict[str, Any] | None = None
+
+
+class ChannelTestOrder(Body):
+    candidates: list[ChannelCandidate] = Field(min_length=1, max_length=3)
+    action: DeviceAction = DeviceAction.ON
+
+
 # --- the handlers ------------------------------------------------------------------------------
 
 Handler = Callable[[Db, AppRequest, dict[str, str]], Awaitable[AppResponse]]
@@ -127,9 +141,13 @@ class AppHandlers:
         emit: Emit,
         orch: Orchestrator | None = None,
         demo_scenarios: bool = False,
+        scanner: Any = None,
+        spots: dict[str, str] | None = None,
     ):
         self.db = db
         self.orch = orch
+        self.scanner = scanner  # scan.Scanner; None where the hub has no camera link (tests)
+        self.spots = spots or {}
         self.demo_scenarios = demo_scenarios
         self.session_days = session_days
         self.password_hash = password_hash
@@ -145,6 +163,7 @@ class AppHandlers:
         r("GET", "/controls", self.controls)
         r("GET", "/devices", self.devices)
         r("PATCH", "/devices/{device_id}", self.update_device)
+        r("POST", "/devices/{device_id}/channels/test", self.test_channels)
         r("GET", "/mappings", self.mappings)
         r("PATCH", "/mappings/{mapping_id}", self.update_mapping)
         r("POST", "/mappings/{mapping_id}/confirm", self.confirm_mapping)
@@ -164,6 +183,8 @@ class AppHandlers:
         r("GET", "/robot", self.robot)
         r("GET", "/map", self.map)
         r("POST", "/robot/route", self.route)
+        r("POST", "/robot/arrived", self.arrived)
+        r("POST", "/scans", self.scan)
         r("POST", "/runs/{run_id}/retry", self.retry)
         r("POST", "/runs/{run_id}/leave", self.leave)
         r("GET", "/scenarios", self.scenarios)
@@ -266,6 +287,21 @@ class AppHandlers:
             setattr(d, k, v)
         d.updated_at = now()
         return AppResponse(status=200, body=device_view(d, self._channels(db).get(d.device_id, [])))
+
+    async def test_channels(self, db: Db, req: AppRequest, p) -> AppResponse:
+        body = ChannelTestOrder.model_validate(req.body or {})
+        if db.get(Device, p["device_id"]) is None:
+            raise ApiError(404, "unknown_device", "Unknown device")
+        orch = self._orch()
+        try:
+            orch.start_channel_test(
+                p["device_id"], [(Channel(c.channel), c.address) for c in body.candidates], body.action
+            )
+        except Busy as e:
+            raise ApiError(409, "robot_busy", "The robot is busy", str(e)) from e
+        return AppResponse(
+            status=202, body={"device_id": p["device_id"], "channels": [c.channel for c in body.candidates]}
+        )
 
     # --- mappings ------------------------------------------------------------------------------
 
@@ -479,6 +515,24 @@ class AppHandlers:
         except Busy as e:
             raise ApiError(409, "robot_busy", "The robot is busy", str(e)) from e
         return AppResponse(status=202, body={"route_id": order["route_id"], "stops": spots})
+
+    async def arrived(self, _db, _req, _p) -> AppResponse:
+        if not self._orch().arrived():
+            raise ApiError(409, "not_waiting", "The robot is not waiting for the cart")
+        return AppResponse(status=204, body=None)
+
+    async def scan(self, db: Db, req: AppRequest, _p) -> AppResponse:
+        body = ScanOrder.model_validate(req.body or {})
+        orch = self._orch()
+        if self.scanner is None:
+            raise ApiError(503, "no_scanner", "The hub cannot scan", "the camera link is not set up")
+        if body.spot_id not in self.spots:
+            raise ApiError(404, "unknown_spot", f"Unknown spot: {body.spot_id}")
+        try:
+            scan_id = orch.start_scan(body.spot_id, self.scanner)
+        except Busy as e:
+            raise ApiError(409, "robot_busy", "The robot is busy", str(e)) from e
+        return AppResponse(status=202, body={"scan_id": scan_id, "spot_id": body.spot_id})
 
     # --- after a failure, the resident chooses (C-09) ---------------------------------------------
 

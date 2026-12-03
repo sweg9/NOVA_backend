@@ -17,3 +17,9 @@ async def list_devices(request: Request):
 async def update_device(request: Request, device_id: str):
     """FR-02, FR-06. Relayed to the hub."""
     return await relay(request)
+
+
+@router.post("/devices/{device_id}/channels/test")
+async def test_channels(request: Request, device_id: str):
+    """FR-03. The hub tests each wireless channel and keeps the ones that worked."""
+    return await relay(request)

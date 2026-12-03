@@ -171,12 +171,42 @@ def _hash_password(args) -> int:
     return 0
 
 
-def _not_built(name: str):
-    def run(args) -> int:
-        print(f"{name} is not built yet", file=sys.stderr)
-        return 1
+def _ir_learn(args) -> int:
+    from backend.hub.channels.ir import learn_code
 
-    return run
+    print(f"Point the remote at the blaster {args.host} and press the button within {args.wait:g} s.", file=sys.stderr)
+    try:
+        code = learn_code(args.host, args.wait)
+    except Exception as e:
+        print(f"no code: {e}", file=sys.stderr)
+        return 1
+    print(code)
+    print("Put it in the IR channel's address as on, off or toggle (FR-03).", file=sys.stderr)
+    return 0
+
+
+def _export_runs(args) -> int:
+    from datetime import UTC, datetime
+
+    from backend.common.settings import HubSettings, load
+    from backend.hub.db.session import make_engine, make_sessionmaker
+    from backend.hub.export import export_runs
+
+    since = None
+    if args.since:
+        since = datetime.fromisoformat(args.since)
+        if since.tzinfo is None:
+            since = since.replace(tzinfo=UTC)
+    s = load(HubSettings, "hub.yaml")
+    with make_sessionmaker(make_engine(s.database_url))() as db:
+        if args.out:
+            with open(args.out, "w", encoding="utf-8", newline="\n") as f:
+                n = export_runs(db, f, since)
+        else:
+            sys.stdout.reconfigure(encoding="utf-8")
+            n = export_runs(db, sys.stdout, since)
+    print(f"wrote {n} run entries" + (f" to {args.out}" if args.out else ""), file=sys.stderr)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -227,9 +257,14 @@ def main(argv: list[str] | None = None) -> int:
     hd.set_defaults(func=_hand)
     sub.add_parser("backup", help="back up the hub's database and crops").set_defaults(func=_backup)
     sub.add_parser("hash-password", help="print the hash for APP_PASSWORD_HASH").set_defaults(func=_hash_password)
-    sub.add_parser("export-runs", help="write the run log as JSON Lines (L-08)").set_defaults(
-        func=_not_built("export-runs")
-    )
+    x = sub.add_parser("export-runs", help="write the run log as JSON Lines (L-08)")
+    x.add_argument("--out", help="the file to write (default: standard output)")
+    x.add_argument("--since", help="only runs started at or after this ISO time, e.g. 2026-12-01 (UTC if no zone)")
+    x.set_defaults(func=_export_runs)
+    ir = sub.add_parser("ir-learn", help="learn one button of a remote with the IR blaster (FR-03)")
+    ir.add_argument("host", help="the Broadlink blaster's IP address")
+    ir.add_argument("--wait", type=float, default=30, help="seconds to wait for the button")
+    ir.set_defaults(func=_ir_learn)
     sub.add_parser("seed-demo", help="fill an empty hub database with the demo home").set_defaults(func=_seed_demo)
     args = p.parse_args(argv)
     return args.func(args)
