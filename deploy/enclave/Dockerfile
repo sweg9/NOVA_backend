@@ -13,7 +13,7 @@
 #   libnsm.so                the same build
 FROM python:3.11-slim AS build
 
-ARG AI_ENGINE_REV=28be8fb6d74137ea09447573d60973996eb38313
+ARG AI_ENGINE_REV=326da3858c419b6b652448834436874b98ea1df0
 ENV PIP_NO_CACHE_DIR=1
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 

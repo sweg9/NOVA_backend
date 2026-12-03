@@ -3,7 +3,7 @@
 # the server pod. Everything is built here, so nothing is pushed to a registry. Prints the enclave's PCR0 and the
 # HUB_TOKEN at the end (a throwaway token for this test only).
 set -euxo pipefail
-AI_ENGINE_REV=28be8fb6d74137ea09447573d60973996eb38313
+AI_ENGINE_REV=326da3858c419b6b652448834436874b98ea1df0
 ENCLAVE_MIB=8192
 W=/opt/sweg9
 sudo mkdir -p $W && sudo chown "$USER" $W && cd $W
@@ -32,6 +32,14 @@ rm -rf ctx/backend-server && cp -r backend-server ctx/ && rm -rf ctx/backend-ser
 cp ai-engine/linker/prior.json ctx/engine/linker/
 [ -f ctx/engine/models/yolo11s.pt ] || curl -fsSL -o ctx/engine/models/yolo11s.pt \
   https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11s.pt
+# The ceiling-light detector (FR-02) from ai-engine's models-lfs branch, when git-lfs is installed; without it the
+# test settings below leave the device detector out, and links stay Pending (C-08).
+if [ ! -f ctx/engine/models/light-yolo11n-hn2.pt ] && git lfs version >/dev/null 2>&1; then
+  git -C ai-engine fetch -q origin models-lfs \
+    && git -C ai-engine show origin/models-lfs:models/light-yolo11n-hn2.pt \
+       | git -C ai-engine lfs smudge models/light-yolo11n-hn2.pt > ctx/engine/models/light-yolo11n-hn2.pt \
+    || rm -f ctx/engine/models/light-yolo11n-hn2.pt
+fi
 cp sdk-c/bin/kmstool-enclave-cli/kmstool_enclave_cli sdk-c/bin/kmstool-enclave-cli/libnsm.so ctx/
 $D build -f backend-server/deploy/enclave/Dockerfile --build-arg AI_ENGINE_REV=$AI_ENGINE_REV -t sweg9/ml-engine:test ctx
 # linuxkit needs about 5 GB of RAM for this image, and the allocator holds 8 GiB for the enclave: free it meanwhile.
@@ -87,7 +95,10 @@ TOKEN=$(openssl rand -hex 24)
 kubectl -n sweg9 create secret generic app --from-literal=HUB_TOKEN="$TOKEN" --dry-run=client -o yaml | kubectl apply -f -
 S=backend-server/settings
 kubectl -n sweg9 create configmap server-settings --from-file=$S/server.yaml --dry-run=client -o yaml | kubectl apply -f -
-sed -e 's#^\(  detector_weights:\).*#\1 null#' -e 's#^\(  effect_weights:\).*#\1 null#' ai-engine/settings.yaml > $W/ai-engine.yaml
+# Models that are not in a repo for the test (the state classifier is trained locally) are left out; they answer safely.
+NULLS=(-e 's#^\(  detector_weights:\).*#\1 null#' -e 's#^\(  effect_weights:\).*#\1 null#' -e 's#^\(  state_weights:\).*#\1 null#')
+[ -f ctx/engine/models/light-yolo11n-hn2.pt ] || NULLS+=(-e 's#^\(  devices_weights:\).*#\1 null#')
+sed "${NULLS[@]}" ai-engine/settings.yaml > $W/ai-engine.yaml
 kubectl -n sweg9 create configmap enclave-settings --from-file=$S/risk.yaml --from-file=$S/enclave.yaml \
   --from-file=ai-engine.yaml=$W/ai-engine.yaml --dry-run=client -o yaml | kubectl apply -f -
 kubectl kustomize --load-restrictor LoadRestrictionsNone backend-server/deploy/aws-test/k8s | kubectl apply -f -   # it reuses ../../k8s
