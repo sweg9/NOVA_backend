@@ -100,7 +100,7 @@ class Control(Base):
     actions: Mapped[list] = mapped_column(JSON)
     panel_point: Mapped[list | None] = mapped_column(JSON)
     box: Mapped[list | None] = mapped_column(JSON)  # the last box seen at seen_spot_id; refind and watch use it
-    # 384 float32, little-endian; null until the enclave computes fingerprints
+    # unused: there are no fingerprints (DINOv2 dropped on 2026-12-03); kept so the schema stays as it is
     fingerprint: Mapped[bytes | None] = mapped_column(LargeBinary)
     crop_id: Mapped[str | None] = mapped_column(ForeignKey("crops.crop_id"))
     seen_spot_id: Mapped[str] = mapped_column(String)

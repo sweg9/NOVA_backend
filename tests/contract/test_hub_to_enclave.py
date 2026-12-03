@@ -22,7 +22,7 @@ from tests.contract.test_sealing import FakeKms
 from tests.hub.test_scenarios import Hub
 
 S = load(HubSettings, "hub.yaml")
-ENGINE_SETTINGS = {"paths": {"fingerprint_weights": None}, "refind": {"max_shift": 0.1}, "people": {"conf": 0.25}}
+ENGINE_SETTINGS = {"refind": {"max_shift": 0.1}, "people": {"conf": 0.25}}
 LIGHT = "Living room ceiling light"  # no wireless channel: the press is the way
 
 

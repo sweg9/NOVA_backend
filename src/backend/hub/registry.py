@@ -1,8 +1,8 @@
 """Same control or new one, finds or creates the device, creates and updates mappings from
 `check.result` (FR-01, FR-02, C-08).
 
-Built so far: the writes themselves. Deciding "same control or new" from fingerprints and reading
-`check.result` come with the scan.
+The writes themselves. Deciding "same control or new" (by place) and reading `check.result` are in
+scan.py.
 """
 
 from datetime import UTC, datetime

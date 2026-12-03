@@ -28,7 +28,6 @@ from backend.common.vocab import (
 
 Ratio = Annotated[float, Field(ge=0, le=1)]
 Box = tuple[Ratio, Ratio, Ratio, Ratio]
-Fingerprint = Annotated[list[float], Field(min_length=384, max_length=384)]
 Reason = Annotated[str, Field(min_length=1)]  # A-02: one short sentence from a fixed template
 MAX_PHOTO_SIDE = 1280
 
@@ -137,7 +136,6 @@ class RefindControl(Msg):
     control_id: str
     kind: ControlKind
     box: Box
-    fingerprint: Fingerprint | None
 
 
 class ActuatorFaces(Msg):

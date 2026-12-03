@@ -24,7 +24,7 @@ from tests.conftest import sealed
 RISK = yaml.safe_load((SETTINGS_DIR / "risk.yaml").read_text())
 RISK_MODEL = RiskSettings.model_validate(RISK)
 ENCLAVE = {"kmstool_timeout_s": 10, "kms_region": "ap-northeast-2", "kms_proxy_port": 8000}
-ENGINE = {"paths": {"fingerprint_weights": None}, "refind": {"max_shift": 0.1}, "people": {"conf": 0.25}}
+ENGINE = {"refind": {"max_shift": 0.1}, "people": {"conf": 0.25}}
 
 DECIDE = {
     "trigger": "time",

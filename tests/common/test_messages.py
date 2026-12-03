@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.common.messages import ANSWERS, PAYLOADS, RUN_TYPES, Check, Envelope, Gang, RefindResult
-from tests.conftest import FP, sealed
+from tests.conftest import sealed
 
 BOX = [0.42, 0.31, 0.51, 0.44]
 DEVICE_BOX = [0.70, 0.10, 0.88, 0.45]
@@ -47,7 +47,7 @@ EXAMPLES = {
     },
     "refind": {
         "photo": sealed("ph_h0140"),
-        "control": {"control_id": "ctl-0005", "kind": "switch", "box": BOX, "fingerprint": None},
+        "control": {"control_id": "ctl-0005", "kind": "switch", "box": BOX},
         "actuators": [{"id": "A1", "faces": [0.0, 0.0, 0.5, 1.0]}],
     },
     "refind.result": {
@@ -160,14 +160,6 @@ def test_photo_longest_side_at_most_1280():
     bad = dict(EXAMPLES["people"], photo=dict(sealed(), w=4000))
     with pytest.raises(ValidationError):
         envelope("people", bad).body()
-
-
-def test_fingerprint_has_384_numbers():
-    ok = dict(EXAMPLES["refind"]["control"], fingerprint=FP)
-    bad = dict(EXAMPLES["refind"]["control"], fingerprint=FP[:10])
-    envelope("refind", dict(EXAMPLES["refind"], control=ok)).body()
-    with pytest.raises(ValidationError):
-        envelope("refind", dict(EXAMPLES["refind"], control=bad)).body()
 
 
 def test_extra_fields_are_rejected():

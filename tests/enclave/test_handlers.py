@@ -27,8 +27,7 @@ from backend.common.settings import RiskSettings, load
 from backend.enclave.handlers import Handlers
 
 RISK = load(RiskSettings, "risk.yaml")
-ENGINE_SETTINGS = {"paths": {"fingerprint_weights": None}, "refind": {"max_shift": 0.1}, "people": {"conf": 0.25}}
-FP = [0.0] * 383 + [1.0]
+ENGINE_SETTINGS = {"refind": {"max_shift": 0.1}, "people": {"conf": 0.25}}
 
 
 def sealed(pid):
@@ -261,14 +260,13 @@ def test_measures_that_disagree_give_unsure_so_the_hub_never_presses_again(main,
 # ---------- refind (FR-09)
 
 
-def refind(fingerprint=None):
+def refind():
     return {
         "photo": sealed("p1"),
         "control": {
             "control_id": "ctl_A",
             "kind": "switch",
             "box": [0.40, 0.30, 0.45, 0.40],
-            "fingerprint": fingerprint,
         },
         "actuators": [{"id": "A1", "faces": [0.0, 0.0, 0.5, 1.0]}],
     }
@@ -305,18 +303,6 @@ def test_refind_without_a_facing_actuator_has_no_plan():
     fake.script("plan_press", PressPlan(actuator=None, push_ms=400, confidence=1.0, reason="no actuator faces it"))
     r = handlers(fake).answer(env("refind", refind(), run_id="r_1")).body()
     assert r.found and r.plan is None and r.reason == "no actuator faces it"
-
-
-@pytest.mark.fr("FR-09")
-def test_refind_passes_the_fingerprint_only_with_a_fingerprint_model():
-    fake = FakeEngine()
-    fake.script("refind_control", LOST, LOST)
-    handlers(fake).answer(env("refind", refind(FP), run_id="r_1"))
-    assert fake.calls[-1][1][1].fingerprint is None
-    with_model = {**ENGINE_SETTINGS, "paths": {"fingerprint_weights": "models/dinov2-small.pt"}}
-    handlers(fake, with_model).answer(env("refind", refind(FP), run_id="r_1"))
-    fp = fake.calls[-1][1][1].fingerprint
-    assert fp.model == "models/dinov2-small.pt" and len(fp.vector) == 384
 
 
 # ---------- people (FR-10, C-04)

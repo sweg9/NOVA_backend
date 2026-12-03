@@ -49,7 +49,6 @@ def refind_request(db: Db, control_id: str | None, photo: Sealed, s: HubSettings
             control_id=c.control_id,
             kind=c.kind,
             box=tuple(c.box),
-            fingerprint=_fingerprint(c.fingerprint),
         ),
         actuators=[ActuatorFaces(id=a.id, faces=a.faces) for a in s.actuators],
     )
@@ -67,11 +66,3 @@ def read_result(r: RefindResult, s: HubSettings, max_push_ms: int) -> Refound:
         log.warning("refind planned actuator %s, which the hub does not have", plan.actuator)
         return Refound(found=False, reason=f"the plan names an unknown actuator {plan.actuator}")
     return Refound(found=True, actuator=plan.actuator, push_ms=min(plan.push_ms, max_push_ms), reason=r.reason)
-
-
-def _fingerprint(raw: bytes | None):
-    if not raw:
-        return None
-    import numpy as np
-
-    return [float(x) for x in np.frombuffer(raw, dtype="<f4")]

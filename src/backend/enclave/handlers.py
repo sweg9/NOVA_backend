@@ -2,7 +2,7 @@
 common/messages.py (FR-01, FR-02, FR-06, FR-08 to FR-10, A-01 to A-08).
 
 The enclave program (main.py) opens each sealed photo with unseal.py and hands the opened frames to
-the `Engine`. Only results leave the enclave (A-07): no frame, crop or fingerprint is in an answer.
+the `Engine`. Only results leave the enclave (A-07): no frame or crop is in an answer.
 A request that fails (a model error, a bad photo, an unknown room) gets no answer; the hub then
 handles it on the safe side (wiki: Hub messages > Answers that do not come).
 """
@@ -14,7 +14,6 @@ from typing import Any
 
 import numpy as np
 from ai_engine import Actuator, EngineError, SavedControl
-from ai_engine import Fingerprint as EngineFingerprint
 from ai_engine.images import crop
 from pydantic import ValidationError
 
@@ -66,7 +65,6 @@ class Handlers:
         self.engine = engine
         self.risk = risk
         self.open = open_photo
-        self.fingerprint_model = engine_settings["paths"]["fingerprint_weights"]  # None until DINOv2 exists
         self.max_shift = engine_settings["refind"]["max_shift"]
         self.people_conf = engine_settings["people"]["conf"]
         self.by_type: dict[str, Callable[[Any], Msg]] = {
@@ -218,10 +216,7 @@ class Handlers:
 
     def refind(self, req: Refind) -> RefindResult:
         frame = self.open(req.photo)
-        fp = None
-        if req.control.fingerprint is not None and self.fingerprint_model is not None:
-            fp = EngineFingerprint(vector=tuple(req.control.fingerprint), model=str(self.fingerprint_model))
-        saved = SavedControl(kind=req.control.kind.value, box=req.control.box, fingerprint=fp)
+        saved = SavedControl(kind=req.control.kind.value, box=req.control.box)  # re-found by place (FR-09)
         r = self.engine.refind_control(frame, saved)
         if not r.found:
             return RefindResult(found=False, box=None, plan=None, confidence=r.confidence, reason=r.reason)
