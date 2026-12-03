@@ -190,6 +190,7 @@ class Orchestrator:
         learning: LearnSettings | None = None,
         confirm_arrival: bool = False,
         arrive_wait_s: float = 120.0,
+        demote_after_rejections: int = 3,
     ):
         self.db = db
         self.ral = ral
@@ -206,6 +207,7 @@ class Orchestrator:
         self.confirm_arrival = confirm_arrival  # the presenter confirms each move of the pushed cart
         self.arrive_wait_s = arrive_wait_s
         self.arrival: asyncio.Future[bool] | None = None
+        self.demote_after_rejections = demote_after_rejections  # FR-04
         self.speed = 1.0  # a scenario may play faster; real runs keep 1
         self.robot = Robot(impl=str(ral.impl))
         self.visits: list[dict[str, Any]] = []
@@ -328,6 +330,25 @@ class Orchestrator:
         finally:
             self.arrival = None
         self.robot.state = "moving"
+
+    async def routine_answers(self, items: list[dict[str, Any]], approved: bool) -> None:
+        """FR-04: a yes or no to a routine that asked first is accept or reject feedback; three rejections in
+        a row make the routine one step less independent (C-03)."""
+        from backend.hub.routines import record_answer
+
+        asked = [i for i in items if i["decision"] == Decision.ASK and i.get("routine_id")]
+        for i in asked:
+            with self.db() as db:
+                out = record_answer(db, i["routine_id"], approved, self.demote_after_rejections)
+                db.commit()
+            if "demoted" in out:
+                before, after = out["demoted"]
+                await self.notify(
+                    "routine_demoted",
+                    f"You said no {self.demote_after_rejections} times in a row, so the routine for the "
+                    f"{in_sentence(i['name'])} now does less on its own ({str(after).replace('_', ' ')}).",
+                    routine_id=i["routine_id"],
+                )
 
     def arrived(self) -> bool:
         """POST /robot/arrived. False when the robot is not waiting for it."""
@@ -459,6 +480,7 @@ class Orchestrator:
                 approved = await fut
             finally:
                 self.waiting.pop(sit["situation_id"], None)
+            await self.routine_answers(items, approved)
             if not approved:
                 sit["status"] = "dismissed"
                 await self.save_situation(sit)

@@ -10,7 +10,7 @@ from typing import Literal, TypeVar
 import yaml
 from pydantic import BaseModel, ConfigDict
 
-from backend.common.vocab import DeviceType, HandOption, Independence, Risk
+from backend.common.vocab import DeviceAction, DeviceType, HandOption, Independence, Risk
 
 REPO = Path(__file__).resolve().parents[3]
 SETTINGS_DIR = Path(os.environ.get("BACKEND_SETTINGS_DIR") or REPO / "settings")  # another folder: a test on AWS
@@ -23,6 +23,16 @@ class Strict(BaseModel):
 class Actuator(Strict):
     id: str
     faces: tuple[float, float, float, float]  # box in the image the actuator faces
+
+
+class SensorRule(Strict):
+    """What a sensor event asks for (FR-05): devices by name and the action for each."""
+
+    sensor: str
+    event: str
+    kind: str
+    summary: str
+    devices: dict[str, DeviceAction]
 
 
 class HubSettings(Strict):
@@ -83,10 +93,10 @@ class HubSettings(Strict):
     habit_independence: Independence
     habit_removed_block_days: int
     demote_after_rejections: int  # FR-04
+    sensor_rules: list[SensorRule]  # FR-05
     channel_newest_weight: float  # FR-12
     link_confidence_step: float  # FR-12
     stale_below: float
-    fingerprint_same_control: float  # FR-01
     same_control_overlap: float  # FR-01: boxes overlap at least this much (IoU) to be the same control
     map_watch_s: float  # FR-02: how long a scan watches for the resident to flip a new control
 

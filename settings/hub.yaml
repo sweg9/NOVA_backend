@@ -62,9 +62,10 @@ habit_run_at: "04:00"        # local time
 habit_independence: ask_first
 habit_removed_block_days: 30
 demote_after_rejections: 3   # FR-04
+sensor_rules:                # FR-05: POST /sensors/{sensor}/events {"event": ...}; devices by name -> action
+  - {sensor: front_door, event: opened, kind: coming_home, summary: "You came home.", devices: {"Living room ceiling light": "on"}}
 channel_newest_weight: 0.3   # FR-12
 link_confidence_step: 0.05   # FR-12
 stale_below: 0.2
-fingerprint_same_control: 0.9  # FR-01 duplicate check; to be measured
 same_control_overlap: 0.3    # FR-01: a found box overlapping a saved one of the same kind at least this much (IoU) is that control
 map_watch_s: 30              # FR-02: after a scan, how long the hub watches for the resident to flip a new control

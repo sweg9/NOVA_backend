@@ -2,8 +2,8 @@
 
 Built so far: the records and the app's calls (app.py), the orchestrator with the emergency stop, the
 link with its heartbeat, the real answers over the link with the Reader's photos (answers.py, camera.py),
-the scan (scan.py, `POST /scans`), the watch for the resident's uses (watch.py), and the demo scenarios as
-a trigger source (--demo-scenarios). The time and sensor triggers join here as they are built.
+the scan (scan.py, `POST /scans`), the watch for the resident's uses (watch.py), the routine, sensor and
+habit triggers (triggers.py), and the demo scenarios as a trigger source (--demo-scenarios).
 """
 
 import asyncio
@@ -28,6 +28,7 @@ from backend.hub.ral import make_ral
 from backend.hub.runs import end_left_open
 from backend.hub.scan import Scanner
 from backend.hub.seal import data_keys
+from backend.hub.triggers import Triggers
 from backend.hub.watch import Watcher
 
 log = logging.getLogger(__name__)
@@ -104,9 +105,11 @@ def build(
         learning=LearnSettings(s.channel_newest_weight, s.link_confidence_step, s.stale_below),
         confirm_arrival=s.confirm_arrival,
         arrive_wait_s=s.arrive_wait_s,
+        demote_after_rejections=s.demote_after_rejections,
     )
 
     scanner = Scanner(ask, reader.photo, db, s, load(RiskSettings, "risk.yaml"), emit)
+    triggers = Triggers(orch, db, s)
     watcher = Watcher(ask, reader.photo, db, s, spot=lambda: orch.robot.spot_id, idle=lambda: not orch.busy)
 
     async def on_stop() -> StopDone:
@@ -130,10 +133,12 @@ def build(
         demo_scenarios=demo_scenarios,
         scanner=scanner,
         spots=s.spots,
+        triggers=triggers,
     )
     link = HubLink(server_url, hub_token, app.handle, on_stop, status, heartbeat_s=s.heartbeat_s)
     link.watcher = watcher  # serve() runs it beside the link
     link.ral = ral
+    link.triggers = triggers
     return link
 
 
@@ -146,10 +151,14 @@ async def serve(
     if start_hand is not None:
         await start_hand()
     watch = asyncio.create_task(link.watcher.run_forever(), name="watch")
+    link.triggers.start()  # routine times and the daily habit search (FR-04, FR-05)
+    situations = asyncio.create_task(link.triggers.run_forever(), name="triggers")
     try:
         await link.run_forever()
     finally:
         watch.cancel()
+        situations.cancel()
+        link.triggers.stop()
         close_hand = getattr(link.ral, "close", None)
         if close_hand is not None:
             await close_hand()

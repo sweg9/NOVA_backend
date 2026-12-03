@@ -55,6 +55,12 @@ async def robot_arrived(request: Request):
     return await relay(request)
 
 
+@router.post("/sensors/{sensor}/events", tags=["Situations"])
+async def sensor_event(request: Request, sensor: str):
+    """FR-05. A sensor event; the hub opens the situations its rules name."""
+    return await relay(request)
+
+
 @router.post("/scans", tags=["Robot"])
 async def start_scan(request: Request):
     """FR-01, FR-02. The robot drives to the spot and scans it; progress comes as `scan` events."""

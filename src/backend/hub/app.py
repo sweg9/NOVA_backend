@@ -117,6 +117,10 @@ class ScanOrder(Body):
     spot_id: str
 
 
+class SensorEvent(Body):
+    event: str = Field(min_length=1, max_length=64)
+
+
 class ChannelCandidate(Body):
     channel: Literal["IR", "WIFI", "BT"]
     address: dict[str, Any] | None = None
@@ -143,11 +147,13 @@ class AppHandlers:
         demo_scenarios: bool = False,
         scanner: Any = None,
         spots: dict[str, str] | None = None,
+        triggers: Any = None,
     ):
         self.db = db
         self.orch = orch
         self.scanner = scanner  # scan.Scanner; None where the hub has no camera link (tests)
         self.spots = spots or {}
+        self.triggers = triggers  # triggers.Triggers; None in tests without the scheduler
         self.demo_scenarios = demo_scenarios
         self.session_days = session_days
         self.password_hash = password_hash
@@ -185,6 +191,7 @@ class AppHandlers:
         r("POST", "/robot/route", self.route)
         r("POST", "/robot/arrived", self.arrived)
         r("POST", "/scans", self.scan)
+        r("POST", "/sensors/{sensor}/events", self.sensor_event)
         r("POST", "/runs/{run_id}/retry", self.retry)
         r("POST", "/runs/{run_id}/leave", self.leave)
         r("GET", "/scenarios", self.scenarios)
@@ -520,6 +527,12 @@ class AppHandlers:
         if not self._orch().arrived():
             raise ApiError(409, "not_waiting", "The robot is not waiting for the cart")
         return AppResponse(status=204, body=None)
+
+    async def sensor_event(self, _db, req: AppRequest, p) -> AppResponse:
+        body = SensorEvent.model_validate(req.body or {})
+        if self.triggers is None:
+            raise ApiError(503, "no_triggers", "The hub has no trigger source")
+        return AppResponse(status=202, body={"opened": self.triggers.sensor_event(p["sensor"], body.event)})
 
     async def scan(self, db: Db, req: AppRequest, _p) -> AppResponse:
         body = ScanOrder.model_validate(req.body or {})

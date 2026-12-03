@@ -3,7 +3,7 @@ info:
   title: backend-server
   version: 0.7.0
   x-status: draft
-  description: "API between the resident's Dashboard (web app) and the backend server (FastAPI) on AWS EC2 (since 2026-11-20). The server keeps no records; it relays each call to the hub at home and answers 503 while the hub is offline. Draft derived from the proposal, section IV-A. Live updates are pushed over a WebSocket (`/ws/app`, session cookie) as `{kind, data}`: `control`, `mapping`, `routine` (a record changed), `scan`, `run.progress`, `run.result`, `notification`, and since 0.4.0 `situation` (a Situation), `visits` (`{visits: Visit[]}`) and `robot` (a Robot), and since 0.5.0 `robot.route` (a RobotRoute). The payloads of `run.progress`, `run.result`, `notification` and `robot.route` are the schemas RunProgress, Run, Notification and RobotRoute; a run's `run.progress` is sent before the `robot` event of the same step. 0.4.0 adds situations, visits, the robot, retry and leave from openapi/dashboard-proposed.yaml, and the demo scenarios. 0.5.0 merges the dashboard's proposal (live-demo docs/proposed-api.md): retry answers the new run and refuses at once what it cannot do, the resident's choice is kept with the run, run.progress has step codes and outcomes, a move order (POST /robot/route), GET /proactive, and a notification after every run of a high-risk device (C-03). 0.6.0 adds GET /map in the Dashboard's HomeLayout shape (live-demo src/api/proposed.ts) and PATCH /mappings/{mapping_id} from openapi/dashboard-proposed.yaml; its `mapping` event carries previous_device_id. 0.7.0 adds POST /scans (FR-01, FR-02) POST /devices/{device_id}/channels/test (FR-03), and POST /robot/arrived with the robot state waiting."
+  description: "API between the resident's Dashboard (web app) and the backend server (FastAPI) on AWS EC2 (since 2026-11-20). The server keeps no records; it relays each call to the hub at home and answers 503 while the hub is offline. Draft derived from the proposal, section IV-A. Live updates are pushed over a WebSocket (`/ws/app`, session cookie) as `{kind, data}`: `control`, `mapping`, `routine` (a record changed), `scan`, `run.progress`, `run.result`, `notification`, and since 0.4.0 `situation` (a Situation), `visits` (`{visits: Visit[]}`) and `robot` (a Robot), and since 0.5.0 `robot.route` (a RobotRoute). The payloads of `run.progress`, `run.result`, `notification` and `robot.route` are the schemas RunProgress, Run, Notification and RobotRoute; a run's `run.progress` is sent before the `robot` event of the same step. 0.4.0 adds situations, visits, the robot, retry and leave from openapi/dashboard-proposed.yaml, and the demo scenarios. 0.5.0 merges the dashboard's proposal (live-demo docs/proposed-api.md): retry answers the new run and refuses at once what it cannot do, the resident's choice is kept with the run, run.progress has step codes and outcomes, a move order (POST /robot/route), GET /proactive, and a notification after every run of a high-risk device (C-03). 0.6.0 adds GET /map in the Dashboard's HomeLayout shape (live-demo src/api/proposed.ts) and PATCH /mappings/{mapping_id} from openapi/dashboard-proposed.yaml; its `mapping` event carries previous_device_id. 0.7.0 adds POST /scans (FR-01, FR-02) POST /devices/{device_id}/channels/test (FR-03), POST /robot/arrived with the robot state waiting, and POST /sensors/{sensor}/events (FR-05)."
 servers:
   - url: https://nova.example.com/api
     description: The server on AWS, through the ingress. The domain is still open
@@ -471,6 +471,39 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HomeLayout' }
+  /sensors/{sensor}/events:
+    post:
+      tags: [Situations]
+      summary: Report a sensor event, for example the front door opening
+      description: >
+        The hub matches the event against `sensor_rules` in its settings. Each matching rule opens a situation
+        (trigger `sensor`) for the devices it names; the same situation within `duplicate_trigger_s` is merged
+        (FR-05). `opened` lists the kinds of the situations opened, empty when nothing matched or all merged.
+      x-requirements: [FR-05, FR-06]
+      parameters:
+        - name: sensor
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event]
+              properties:
+                event: { type: string, description: 'The event, for example opened' }
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [opened]
+                properties:
+                  opened: { type: array, items: { type: string } }
   /robot/arrived:
     post:
       tags: [Robot]
