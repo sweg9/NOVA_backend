@@ -18,6 +18,35 @@ Operational logs of both go to Loki and are searched in Grafana, on the cluster.
 
 The design is on the wiki: [Stack](https://sweg9.github.io/docs/overview/stack), [Database](https://sweg9.github.io/docs/overview/database), [Modules](https://sweg9.github.io/docs/overview/modules), [Hub messages](https://sweg9.github.io/docs/api/hub-messages), [ai-engine interface](https://sweg9.github.io/docs/api/ai-engine).
 
+All parts of the system are also gathered by where they run in [NOVA](https://github.com/sweg9/NOVA): `common/`, `hub/`, `server/`.
+
+## Project Structure
+
+```text
+backend-server/
+├── src/backend/
+│   ├── cli.py              # `backend <command>`: the one entry point of every mode
+│   ├── common/             # used by every mode: names, hub messages, sealing format, run entry, settings, logs
+│   ├── hub/                # hub mode, at home: records, orchestrator, Safety Guard, channels, RAL, Reader
+│   │                       #   never imports server, enclave or ai_engine
+│   ├── server/             # server mode, on AWS: the API relay, the hub's WebSocket, S3, the enclave link
+│   │                       #   never imports hub, enclave or ai_engine
+│   ├── enclave/            # enclave mode, in the Nitro Enclave: unseal, ai_engine, autonomy policy
+│   │                       #   never imports hub or server
+│   └── tools/judge.py      # plays the demo scenarios through the API and checks the safety rules
+├── settings/               # hub.yaml, server.yaml, enclave.yaml, risk.yaml: every starting value (C-12), no secrets (C-10)
+├── openapi/                # backend-server.yaml: the API spec this repo owns; dashboard-proposed.yaml: routes asked for
+├── migrations/             # Alembic, for the hub's database: change a table only through a new migration
+├── firmware/               # Arduino sketches for the hand (linear actuator, BTS7960)
+├── deploy/                 # k3s manifests, the enclave image, the AWS test, the dev instance
+├── scripts/                # demo.sh, demo.ps1: the whole demo on one laptop
+├── tests/                  # common, hub, server, enclave, contract; each marked with its requirement (C-01)
+├── Dockerfile              # the server image
+└── skills/                 # harness, as a git submodule
+```
+
+When the API spec changes, copy it to the wiki's `public/api/`; a test checks that the routes match it. Secrets come from the environment and Kubernetes Secrets only: `HUB_TOKEN`, `APP_PASSWORD_HASH` (the hub), `GRAFANA_ADMIN_PASSWORD`.
+
 ## Status
 
 A skeleton of the 2026-11-20 split ([Modules](https://sweg9.github.io/docs/overview/modules)). Built and tested:
@@ -132,22 +161,7 @@ HUB_TOKEN=... APP_PASSWORD_HASH=... uv run backend hub
 
 The API and the hub's WebSocket are at `https://<domain>/api`, and Grafana at `https://grafana.<domain>`; the domain is still open.
 
-## Layout
 
-| Path | Content |
-|---|---|
-| `src/backend/common/` | Used by every mode: names, hub messages, run entry, settings, ids, logs |
-| `src/backend/hub/` | Hub mode, at home: the database, the runs, the hardware. Never imports `server`, `enclave` or `ai_engine` |
-| `src/backend/server/` | Server mode, on AWS: the relay. Never imports `hub`, `enclave` or `ai_engine` |
-| `src/backend/enclave/` | Enclave mode, in the Nitro Enclave: the models through `ai_engine` and the autonomy policy. Never imports `hub` or `server` |
-| `settings/` | `hub.yaml`, `server.yaml`, `risk.yaml`: every starting value (C-12). No secrets (C-10). On the cluster, a ConfigMap |
-| `openapi/backend-server.yaml` | The API spec. This repo owns it; copy it to the wiki's `public/api/` when it changes. A test checks that the routes match it |
-| `openapi/dashboard-proposed.yaml` | Routes the dashboard asks for that the spec does not have yet. Not served; adopted routes move into the spec |
-| `migrations/` | Alembic, for the hub's database. Change a table only through a new migration |
-| `Dockerfile`, `deploy/` | The server image, the manifests (`kubectl apply -k deploy/k8s`), and how to set up the EC2 instance (`deploy/README.md`) |
-| `tests/` | `common/`, `hub/`, `server/`, `enclave/`, `contract/`. Mark each test with the requirement it serves: `@pytest.mark.fr("FR-07")` (C-01) |
-
-Secrets come from the environment and Kubernetes Secrets only: `HUB_TOKEN`, `APP_PASSWORD_HASH` (the hub), `GRAFANA_ADMIN_PASSWORD`.
 
 ## Skills and standards
 
