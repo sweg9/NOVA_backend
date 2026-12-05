@@ -13,7 +13,7 @@ resolution-markers = [
 [[package]]
 name = "ai-engine"
 version = "0.1.0"
-source = { git = "https://github.com/sweg9/ai-engine?rev=326da3858c419b6b652448834436874b98ea1df0#326da3858c419b6b652448834436874b98ea1df0" }
+source = { git = "https://github.com/sweg9/NOVA_AI?rev=326da3858c419b6b652448834436874b98ea1df0#326da3858c419b6b652448834436874b98ea1df0" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -295,7 +295,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ai-engine", extras = ["models"], marker = "extra == 'enclave'", git = "https://github.com/sweg9/ai-engine?rev=326da3858c419b6b652448834436874b98ea1df0" },
+    { name = "ai-engine", extras = ["models"], marker = "extra == 'enclave'", git = "https://github.com/sweg9/NOVA_AI?rev=326da3858c419b6b652448834436874b98ea1df0" },
     { name = "alembic", marker = "extra == 'hub'", specifier = ">=1.13" },
     { name = "apscheduler", marker = "extra == 'hub'", specifier = ">=3.10,<4" },
     { name = "argon2-cffi", marker = "extra == 'hub'", specifier = ">=23.1" },
@@ -321,7 +321,7 @@ provides-extras = ["server", "hub", "enclave", "wireless"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "ai-engine", git = "https://github.com/sweg9/ai-engine?rev=326da3858c419b6b652448834436874b98ea1df0" },
+    { name = "ai-engine", git = "https://github.com/sweg9/NOVA_AI?rev=326da3858c419b6b652448834436874b98ea1df0" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "import-linter", specifier = ">=2.0" },
     { name = "jsonschema", specifier = ">=4.23" },
