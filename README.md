@@ -2,8 +2,6 @@
 
 하나의 저장소에서 두 가지 실행 모드로 동작하는 sweg9 백엔드입니다(FR-01~FR-12. FR-01, FR-02, FR-08, FR-09의 모델 단계는 `NOVA_AI`를 호출합니다).
 
-2026-11-20 회의 이후 server는 AWS에서, hub는 집에서 실행됩니다.
-
 | 모드 | 실행 방식 | 하는 일 |
 |---|---|---|
 | `hub` | 집에 있는 노트북에서 `uv run backend hub` (USB 웹캠과 Arduino가 필요합니다) | Reader(로봇이 찍은 사진), Encryption(사진마다 봉인), SQLite 기록, Safety Guard, Streamlit(읽기 전용 화면), 채널 어댑터, RAL을 통한 손 제어 |
