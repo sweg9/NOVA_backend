@@ -22,7 +22,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 Set-Location (Join-Path $PSScriptRoot '..')
-$WebDir = if ($env:WEB_DIR) { $env:WEB_DIR } else { '..\live-demo' }
+$WebDir = if ($env:WEB_DIR) { $env:WEB_DIR } else { '..\NOVA_frontend\dashboard' }
 $Port = if ($env:PORT) { $env:PORT } else { '8000' }
 $EnvFile = if ($env:DEMO_ENV) { $env:DEMO_ENV } else { 'data\demo.env' }
 $LogDir = 'data\demo'

@@ -19,7 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 
 # CPU-only torch: the PyPI wheel pulls in gigabytes of CUDA libraries the enclave can never use.
 RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.2
-RUN pip install "ai-engine[models] @ git+https://github.com/sweg9/ai-engine@${AI_ENGINE_REV}" cryptography
+RUN pip install "ai-engine[models] @ git+https://github.com/sweg9/NOVA_AI@${AI_ENGINE_REV}" cryptography
 # ultralytics asks for the GUI build of OpenCV; the headless one has the same cv2 without X11 and OpenGL.
 RUN v=$(pip show opencv-python | sed -n 's/^Version: //p') \
     && pip uninstall -y opencv-python && pip install "opencv-python-headless==$v"

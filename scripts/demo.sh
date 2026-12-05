@@ -13,7 +13,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-WEB_DIR="${WEB_DIR:-../live-demo}"
+WEB_DIR="${WEB_DIR:-../NOVA_frontend/dashboard}"
 PORT="${PORT:-8000}"
 ENV_FILE="${DEMO_ENV:-data/demo.env}"
 LOG_DIR=data/demo

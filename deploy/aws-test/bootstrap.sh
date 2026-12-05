@@ -16,8 +16,8 @@ sudo systemctl enable --now docker nitro-enclaves-allocator.service
 D="sudo docker"
 
 # 2. The code
-if [ -d backend-server ]; then git -C backend-server pull -q --ff-only; else git clone --depth 1 https://github.com/sweg9/backend-server; fi
-[ -d ai-engine ] || { git clone https://github.com/sweg9/ai-engine && git -C ai-engine checkout -q $AI_ENGINE_REV; }
+if [ -d backend-server ]; then git -C backend-server pull -q --ff-only; else git clone --depth 1 https://github.com/sweg9/NOVA_backend backend-server; fi
+[ -d ai-engine ] || { git clone https://github.com/sweg9/NOVA_AI ai-engine && git -C ai-engine checkout -q $AI_ENGINE_REV; }
 [ -d sdk-c ] || git clone --depth 1 https://github.com/aws/aws-nitro-enclaves-sdk-c sdk-c
 
 # 3. kmstool_enclave_cli and libnsm.so, AWS's own build (opens the data key with the enclave's attestation)

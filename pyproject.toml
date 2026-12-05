@@ -54,7 +54,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-ai-engine = { git = "https://github.com/sweg9/ai-engine", rev = "326da3858c419b6b652448834436874b98ea1df0" }
+ai-engine = { git = "https://github.com/sweg9/NOVA_AI", rev = "326da3858c419b6b652448834436874b98ea1df0" }
 
 [build-system]
 requires = ["hatchling"]

@@ -12,7 +12,7 @@ EXTRAS="--frozen --extra server --extra hub --no-dev"
 dnf install -y git
 id sweg9 || useradd --system --create-home --home-dir /opt/sweg9 sweg9
 sudo -u sweg9 -H bash -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
-sudo -u sweg9 -H git clone https://github.com/sweg9/backend-server.git "$APP"
+sudo -u sweg9 -H git clone https://github.com/sweg9/NOVA_backend.git "$APP"
 sudo -u sweg9 -H bash -c "cd $APP && $UV sync $EXTRAS && $UV run --no-sync backend seed-demo"
 
 # Secrets live only on the instance (C-10). HUB_TOKEN is made here; APP_PASSWORD_HASH is added over SSH.
