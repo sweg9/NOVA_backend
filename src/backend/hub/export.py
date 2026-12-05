@@ -2,7 +2,7 @@
 
 Each line is one row's `entry`, the whole run entry of execution-log.md, oldest run first. The `runs`
 table is only read (L-02). Entries carry no images, faces or secrets (L-07), so the file can be handed to
-the harness as it is.
+the evaluation as it is.
 """
 
 import json

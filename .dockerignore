@@ -1,7 +1,6 @@
 .venv
 data
 tests
-skills
 .git
 **/__pycache__
 .pytest_cache

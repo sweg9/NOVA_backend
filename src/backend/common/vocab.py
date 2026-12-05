@@ -1,4 +1,4 @@
-"""Names with the exact spelling of skills/standards/data-model.md (C-02).
+"""Names with the exact spelling of NOVA_document/wiki/standards/data-model.md (C-02).
 
 Change them only when data-model.md changes. A test checks them against that file.
 """

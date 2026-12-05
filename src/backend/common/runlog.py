@@ -1,4 +1,4 @@
-"""The run entry of skills/standards/execution-log.md and its rules L-01 to L-09."""
+"""The run entry of NOVA_document/wiki/standards/execution-log.md and its rules L-01 to L-09."""
 
 from datetime import datetime
 from typing import Annotated, Literal

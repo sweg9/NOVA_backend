@@ -41,8 +41,7 @@ NOVA_backend/
 ├── deploy/                 # k3s 매니페스트, enclave 이미지, AWS 테스트, 개발용 인스턴스
 ├── scripts/                # demo.sh, demo.ps1: 노트북 한 대에서 전체 데모 실행
 ├── tests/                  # common, hub, server, enclave, contract, 각각 해당 요구사항 표시(C-01)
-├── Dockerfile              # server 이미지
-└── skills/                 # harness, git submodule
+└── Dockerfile              # server 이미지
 ```
 
 API 명세가 바뀌면 위키의 `public/api/`에 복사합니다. 라우트가 명세와 일치하는지는 테스트가 확인합니다. 비밀값은 환경 변수와 Kubernetes Secret에서만 가져옵니다: `HUB_TOKEN`, `APP_PASSWORD_HASH`(hub), `GRAFANA_ADMIN_PASSWORD`.
@@ -163,12 +162,6 @@ API와 hub의 WebSocket은 `https://<domain>/api`에, Grafana는 `https://grafan
 
 
 
-## 스킬과 표준
+## 표준
 
-`skills/`는 [harness](https://github.com/sweg9/harness) 저장소의 git submodule이며, 팀이 공유하는 표준과 스킬을 담고 있습니다.
-
-```bash
-git clone --recurse-submodules <this repo>
-git submodule update --init            # 이미 clone한 저장소에서
-git submodule update --remote skills   # 최신 스킬로 이동한 뒤 커밋
-```
+팀 표준(공통 규칙 C-01~C-13, 데이터 모델, 실행 로그, AI 출력, 레포별 의무)은 [개발 위키의 Standards](https://sweg9.github.io/NOVA_document/standards/)에 있습니다.

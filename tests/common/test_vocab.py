@@ -1,4 +1,4 @@
-"""C-02: every name in vocab.py is spelled exactly as in skills/standards/data-model.md."""
+"""C-02: every name in vocab.py is spelled exactly as in NOVA_document/wiki/standards/data-model.md."""
 
 import re
 from pathlib import Path
@@ -7,7 +7,8 @@ import pytest
 
 from backend.common import vocab
 
-DATA_MODEL = Path(__file__).resolve().parents[2] / "skills" / "standards" / "data-model.md"
+# The wiki repo, checked out next to this one
+DATA_MODEL = Path(__file__).resolve().parents[3] / "NOVA_document" / "wiki" / "standards" / "data-model.md"
 
 ROWS = {
     "stage": vocab.Stage,
@@ -39,7 +40,7 @@ def table() -> dict[str, list[str]]:
     return out
 
 
-@pytest.mark.skipif(not DATA_MODEL.exists(), reason="skills submodule not checked out")
+@pytest.mark.skipif(not DATA_MODEL.exists(), reason="NOVA_document is not checked out next to this repo")
 @pytest.mark.parametrize("row", sorted(ROWS))
 def test_names_match_data_model(row):
     assert [e.value for e in ROWS[row]] == table()[row]
