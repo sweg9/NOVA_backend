@@ -16,7 +16,7 @@
 
 두 모드의 운영 로그는 클러스터의 Loki로 모이고 Grafana에서 검색합니다.
 
-설계는 위키에 있습니다: [Stack](https://sweg9.github.io/NOVA_document/overview/stack), [Database](https://sweg9.github.io/NOVA_document/overview/database), [Modules](https://sweg9.github.io/NOVA_document/overview/modules), [Hub messages](https://sweg9.github.io/NOVA_document/api/hub-messages), [NOVA_AI 인터페이스](https://sweg9.github.io/NOVA_document/api/ai-engine).
+설계는 위키에 있습니다: [Stack](https://sweg9.github.io/NOVA_document/overview/stack), [Database](https://sweg9.github.io/NOVA_document/overview/database), [Modules](https://sweg9.github.io/NOVA_document/overview/modules), [Hub messages](https://sweg9.github.io/NOVA_document/api/hub-messages), [NOVA_AI 인터페이스](https://sweg9.github.io/NOVA_document/api/NOVA_AI).
 
 시스템의 모든 부분은 실행 위치별로 [NOVA](https://github.com/sweg9/NOVA)에도 모여 있습니다: `common/`, `hub/`, `server/`.
 
